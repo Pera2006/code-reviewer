@@ -62,6 +62,21 @@ async def dashboard_ui():
     return {"status": "ok", "service": "pr-sentry"}
 
 
+@app.get("/report.pdf", summary="Download PDF Report", tags=["System"])
+@app.get("/api/report/pdf", summary="Download PDF Report", tags=["System"])
+async def download_report_pdf():
+    """Serve the rendered REPORT.pdf document."""
+    pdf_path = os.path.join(os.path.dirname(__file__), "..", "REPORT.pdf")
+    if os.path.exists(pdf_path):
+        return FileResponse(
+            pdf_path,
+            media_type="application/pdf",
+            filename="PR_Sentry_Technical_Report.pdf",
+        )
+    raise HTTPException(status_code=404, detail="REPORT.pdf not found.")
+
+
+
 # ---------------------------------------------------------------------------
 # Core Review Endpoint
 # ---------------------------------------------------------------------------

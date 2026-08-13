@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PR Sentry — C# Pull Request Review System Technical Report</title>
+<style>
+  @page {
+    size: A4;
+    margin: 20mm 15mm 20mm 15mm;
+  }
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+    color: #0f172a;
+    line-height: 1.6;
+    font-size: 11pt;
+    margin: 0;
+    padding: 0;
+  }
+  h1 {
+    font-size: 22pt;
+    font-weight: 800;
+    color: #09090b;
+    border-bottom: 3px solid #09090b;
+    padding-bottom: 8px;
+    margin-top: 0;
+    margin-bottom: 16px;
+  }
+  h2 {
+    font-size: 15pt;
+    font-weight: 700;
+    color: #0f172a;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 4px;
+    margin-top: 24px;
+    margin-bottom: 12px;
+    page-break-after: avoid;
+  }
+  h3 {
+    font-size: 12pt;
+    font-weight: 700;
+    color: #334155;
+    margin-top: 18px;
+    margin-bottom: 8px;
+    page-break-after: avoid;
+  }
+  p {
+    margin-top: 0;
+    margin-bottom: 12px;
+  }
+  code {
+    font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+    font-size: 9.5pt;
+    background-color: #f1f5f9;
+    color: #0f172a;
+    padding: 2px 5px;
+    border-radius: 4px;
+    border: 1px solid #e2e8f0;
+  }
+  pre {
+    background-color: #0f172a;
+    color: #f8fafc;
+    padding: 14px 16px;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 9pt;
+    line-height: 1.45;
+    margin-top: 10px;
+    margin-bottom: 16px;
+    page-break-inside: avoid;
+  }
+  pre code {
+    background-color: transparent;
+    color: inherit;
+    padding: 0;
+    border: none;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+    margin-bottom: 18px;
+    font-size: 10pt;
+    page-break-inside: avoid;
+  }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 8px 12px;
+    text-align: left;
+  }
+  th {
+    background-color: #f8fafc;
+    font-weight: 700;
+    color: #0f172a;
+  }
+  tr:nth-child(even) {
+    background-color: #f8fafc;
+  }
+  blockquote {
+    border-left: 4px solid #09090b;
+    margin: 14px 0;
+    padding: 8px 16px;
+    background-color: #f8fafc;
+    color: #475569;
+    font-style: italic;
+  }
+  ul, ol {
+    margin-top: 0;
+    margin-bottom: 12px;
+    padding-left: 24px;
+  }
+  li {
+    margin-bottom: 4px;
+  }
+  hr {
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    margin: 24px 0;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    font-size: 8pt;
+    font-weight: 700;
+    border-radius: 12px;
+    background: #09090b;
+    color: #ffffff;
+  }
+</style>
+</head>
+<body>
+<h1 id="report-pr-sentry">REPORT — PR Sentry</h1>
+<p><strong>Hackathon project — 3-hour build</strong><br />
+Automated GitHub Pull Request reviewer for C# code.</p>
+<hr />
+<h2 id="1-what-we-built">1. What We Built</h2>
+<p><strong>PR Sentry</strong> is a fully automated, pattern-based C# code reviewer that integrates
+directly into the GitHub pull-request workflow via <strong>GitHub Actions</strong>.</p>
+<p>On every PR open or push event:</p>
+<ol>
+<li>The workflow fetches the changed files' unified-diff patches from the GitHub API.</li>
+<li>A Python-based reviewer engine scans <strong>only the added lines</strong> in each diff hunk.</li>
+<li>Findings are categorised as <code>null-handling</code>, <code>async</code>, or <code>SOLID</code>.</li>
+<li>Existing inline comments are fetched and used to filter duplicate findings.</li>
+<li>A single GitHub Review is posted, containing <strong>inline comments</strong> anchored to the
+   exact new-file line numbers of the violations.</li>
+</ol>
+<p>The project also ships as a <strong>FastAPI REST service</strong> for local testing, CI integration,
+and future extensibility, and is fully containerised with <strong>Docker</strong>.</p>
+<hr />
+<h2 id="2-architecture">2. Architecture</h2>
+<div class="codehilite"><pre><span></span><code><span class="err">┌─────────────────────────────────────────────────────────────────────┐</span>
+<span class="err">│</span><span class="w"> </span><span class="n">GitHub</span><span class="w"> </span><span class="n">Actions</span><span class="w">  </span><span class="p">(</span><span class="n">pr</span><span class="o">-</span><span class="n">sentry</span><span class="p">.</span><span class="n">yml</span><span class="p">)</span><span class="w">                                     </span><span class="err">│</span>
+<span class="err">│</span><span class="w">                                                                     </span><span class="err">│</span>
+<span class="err">│</span><span class="w">  </span><span class="n">python</span><span class="w"> </span><span class="o">-</span><span class="n">m</span><span class="w"> </span><span class="n">scripts</span><span class="p">.</span><span class="n">run_review</span><span class="w">                                       </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">                                                            </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">├─</span><span class="w"> </span><span class="n">GitHubClient</span><span class="p">.</span><span class="n">get_pr_files</span><span class="p">()</span><span class="w">   </span><span class="err">←</span><span class="w"> </span><span class="n">GitHub</span><span class="w"> </span><span class="n">REST</span><span class="w"> </span><span class="n">API</span><span class="w">          </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">         </span><span class="k">returns</span><span class="err">:</span><span class="w"> </span><span class="n">PRFile</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span><span class="w"> </span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">patch</span><span class="p">)</span><span class="w">           </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">                                                            </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">├─</span><span class="w"> </span><span class="n">diff_parser</span><span class="p">.</span><span class="n">parse_patch</span><span class="p">()</span><span class="w">                                 </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">         </span><span class="k">returns</span><span class="err">:</span><span class="w"> </span><span class="n">List</span><span class="o">[</span><span class="n">DiffLine(new_lineno, text, raw)</span><span class="o">]</span><span class="w">     </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">                                                            </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">├─</span><span class="w"> </span><span class="n">ReviewerEngine</span><span class="p">.</span><span class="n">review</span><span class="p">()</span><span class="w">                                   </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">         </span><span class="k">returns</span><span class="err">:</span><span class="w"> </span><span class="n">List</span><span class="o">[</span><span class="n">Finding</span><span class="o">]</span><span class="w">                             </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">                                                            </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">├─</span><span class="w"> </span><span class="n">GitHubClient</span><span class="p">.</span><span class="n">get_existing_review_comments</span><span class="p">()</span><span class="w">               </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">                                                            </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">├─</span><span class="w"> </span><span class="n">duplicate_checker</span><span class="p">.</span><span class="n">filter_duplicates</span><span class="p">()</span><span class="w">                     </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">│</span><span class="w">                                                            </span><span class="err">│</span>
+<span class="err">│</span><span class="w">        </span><span class="err">└─</span><span class="w"> </span><span class="n">GitHubClient</span><span class="p">.</span><span class="n">post_review</span><span class="p">()</span><span class="w">   </span><span class="err">→</span><span class="w"> </span><span class="n">GitHub</span><span class="w"> </span><span class="n">REST</span><span class="w"> </span><span class="n">API</span><span class="w">           </span><span class="err">│</span>
+<span class="err">│</span><span class="w">                                                                     </span><span class="err">│</span>
+<span class="err">│</span><span class="w"> </span><span class="n">FastAPI</span><span class="w"> </span><span class="p">(</span><span class="n">app</span><span class="o">/</span><span class="n">main</span><span class="p">.</span><span class="n">py</span><span class="p">)</span><span class="w">  </span><span class="err">←</span><span class="w"> </span><span class="n">POST</span><span class="w"> </span><span class="o">/</span><span class="n">review</span><span class="w">  </span><span class="p">(</span><span class="n">same</span><span class="w"> </span><span class="n">ReviewerEngine</span><span class="p">)</span><span class="w">       </span><span class="err">│</span>
+<span class="err">└─────────────────────────────────────────────────────────────────────┘</span>
+</code></pre></div>
+
+<p><strong>Key design principle:</strong> The <code>ReviewerEngine</code> is the single source of truth.
+Both the GitHub Actions entrypoint (<code>scripts/run_review.py</code>) and the FastAPI
+service (<code>app/main.py</code>) call the same engine, ensuring no logic duplication.</p>
+<hr />
+<h2 id="3-detection-logic">3. Detection Logic</h2>
+<h3 id="31-null-handling-rules">3.1 Null-Handling Rules</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Pattern</th>
+<th>Severity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Null-forgiving operator</td>
+<td><code>\w+!\.</code></td>
+<td>warning</td>
+</tr>
+<tr>
+<td>Unsafe method dereference</td>
+<td><code>\)\.</code> without null guard on same line</td>
+<td>warning</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Conservative approach:</strong> A null guard (<code>== null</code>, <code>!= null</code>, <code>is null</code>, <code>ThrowIfNull</code>,
+<code>ArgumentNullException</code>) on the same line suppresses the unsafe-dereference finding.
+This prevents false positives on patterns like <code>var x = GetFoo() ?? throw new ...</code>.</p>
+<h3 id="32-async-rules">3.2 Async Rules</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Pattern</th>
+<th>Severity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>async void</td>
+<td><code>\basync\s+void\b</code></td>
+<td>error</td>
+</tr>
+<tr>
+<td>Blocking <code>.Result</code></td>
+<td><code>\.Result\b</code> on Task-returning call</td>
+<td>error</td>
+</tr>
+<tr>
+<td>Blocking <code>.Wait()</code></td>
+<td><code>\.Wait\(</code></td>
+<td>error</td>
+</tr>
+<tr>
+<td><code>.GetAwaiter().GetResult()</code></td>
+<td><code>GetAwaiter\(\)\.GetResult\(\)</code></td>
+<td>warning</td>
+</tr>
+<tr>
+<td>Missing <code>await</code></td>
+<td><code>\w+Async\(</code> without <code>await</code> on same line</td>
+<td>warning</td>
+</tr>
+</tbody>
+</table>
+<p><strong>False-positive prevention for <code>.Result</code>:</strong> A simple <code>.result</code> on a local variable
+would be a common false positive. The rule requires <code>Task&lt;</code> or an <code>Async</code>-suffixed
+expression before <code>.Result</code> to qualify.</p>
+<h3 id="33-solid-rules">3.3 SOLID Rules</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Heuristic</th>
+<th>Severity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SRP violation</td>
+<td>Diff contains BOTH DB verbs (Save/Load/Query…) AND UI verbs (Render/Display/Log…)</td>
+<td>info</td>
+</tr>
+<tr>
+<td>God-class</td>
+<td>≥ 5 public methods added in one diff block</td>
+<td>info</td>
+</tr>
+<tr>
+<td>DIP violation (tight coupling)</td>
+<td><code>new ConcreteType(</code> without any interface (<code>I[A-Z]</code>) visible in the diff</td>
+<td>info</td>
+</tr>
+</tbody>
+</table>
+<p><strong>SOLID detection is intentionally narrow:</strong> Rather than attempt deep structural
+analysis (which requires a full AST), we use vocabulary-based heuristics that are
+reliable and produce very few false positives. When in doubt, no finding is emitted.</p>
+<hr />
+<h2 id="4-diff-source-and-why">4. Diff Source and Why</h2>
+<p>We use:</p>
+<div class="codehilite"><pre><span></span><code>GET /repos/{owner}/{repo}/pulls/{pull_number}/files
+</code></pre></div>
+
+<p>This endpoint returns the <code>patch</code> field for each changed file — a standard
+<strong>unified-diff</strong> hunk as GitHub computes it against the PR base.</p>
+<p><strong>Why not <code>git diff</code> in the Action?</strong></p>
+<ul>
+<li>The GitHub API <code>patch</code> is authoritative and matches what GitHub renders in its UI.</li>
+<li>It avoids <code>git fetch --depth</code> complexity in shallow clones.</li>
+<li>It handles renames, binary files, and large-file detection consistently.</li>
+<li>The <code>status</code> field lets us skip <code>removed</code> files safely.</li>
+</ul>
+<hr />
+<h2 id="5-line-mapping-approach">5. Line Mapping Approach</h2>
+<h3 id="the-problem">The Problem</h3>
+<p>A naive approach of counting <code>+</code> lines gives wrong results when hunks start
+at arbitrary offsets. The hunk header <code>@@ -38,6 +38,9 @@</code> tells us the new-file
+starting line; we must walk every line to maintain the correct absolute offset.</p>
+<h3 id="the-solution-diff_parserpy">The Solution (<code>diff_parser.py</code>)</h3>
+<div class="codehilite"><pre><span></span><code><span class="k">for</span> <span class="n">raw_line</span> <span class="ow">in</span> <span class="n">patch</span><span class="o">.</span><span class="n">splitlines</span><span class="p">():</span>
+    <span class="n">m</span> <span class="o">=</span> <span class="n">HUNK_HEADER_RE</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="n">raw_line</span><span class="p">)</span>   <span class="c1"># @@ -old +new_start,count @@</span>
+    <span class="k">if</span> <span class="n">m</span><span class="p">:</span>
+        <span class="n">new_lineno</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="s2">&quot;new_start&quot;</span><span class="p">))</span>   <span class="c1"># reset counter per hunk</span>
+        <span class="k">continue</span>
+
+    <span class="k">if</span> <span class="n">raw_line</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;+&quot;</span><span class="p">):</span>         <span class="c1"># added line</span>
+        <span class="k">yield</span> <span class="n">DiffLine</span><span class="p">(</span><span class="n">new_lineno</span><span class="p">,</span> <span class="o">...</span><span class="p">)</span>
+        <span class="n">new_lineno</span> <span class="o">+=</span> <span class="mi">1</span>                  <span class="c1"># advances new-file counter</span>
+    <span class="k">elif</span> <span class="n">raw_line</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;-&quot;</span><span class="p">):</span>       <span class="c1"># removed line</span>
+        <span class="k">pass</span>                             <span class="c1"># does NOT advance new-file counter</span>
+    <span class="k">else</span><span class="p">:</span>                                <span class="c1"># context line</span>
+        <span class="n">new_lineno</span> <span class="o">+=</span> <span class="mi">1</span>                  <span class="c1"># advances new-file counter</span>
+</code></pre></div>
+
+<p>This correctly handles:
+- Multiple hunks in one patch (each resets the counter from the header).
+- Context lines (advance new-file counter).
+- Removed lines (do NOT advance new-file counter).
+- Hunk headers without the <code>,count</code> part (omitted when count = 1).</p>
+<hr />
+<h2 id="6-duplicate-comment-strategy">6. Duplicate Comment Strategy</h2>
+<h3 id="the-problem_1">The Problem</h3>
+<p>GitHub Actions' <code>synchronize</code> event fires on every push, even when the diff
+is unchanged. Without deduplication, every push would create duplicate comments.</p>
+<h3 id="the-solution-duplicate_checkerpy">The Solution (<code>duplicate_checker.py</code>)</h3>
+<p><strong>Before</strong> posting, we:</p>
+<ol>
+<li>
+<p>Fetch <strong>all existing inline review comments</strong> via:
+   <code>GET /repos/{owner}/{repo}/pulls/{pull_number}/comments</code></p>
+</li>
+<li>
+<p>Build a <strong>stable identity key</strong> for each existing comment:
+   <code>path:line:category</code>
+   The <code>category</code> is extracted from the comment body by matching the <code>[category]</code>
+   bracket tag that PR Sentry writes into every comment.</p>
+</li>
+<li>
+<p>Build the same key for each new finding:
+   <code>python
+   def identity_key(self) -&gt; str:
+       return f"{self.file}:{self.line}:{self.category.value}"</code></p>
+</li>
+<li>
+<p>Filter out any finding whose key already exists in the existing-comment set.</p>
+</li>
+</ol>
+<p><strong>Result:</strong> A second push with the same unchanged diff produces <strong>zero new comments</strong>.</p>
+<hr />
+<h2 id="7-static-vs-llm-decision">7. Static vs LLM Decision</h2>
+<h3 id="choice-pattern-based-static-as-primary">Choice: Pattern-Based (Static) as Primary</h3>
+<p>For a hackathon MVP, deterministic static analysis was chosen as the primary
+reviewer for these reasons:</p>
+<table>
+<thead>
+<tr>
+<th>Factor</th>
+<th>Static Analysis</th>
+<th>LLM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reliability</td>
+<td>100% reproducible</td>
+<td>Non-deterministic</td>
+</tr>
+<tr>
+<td>Speed</td>
+<td>~50ms per file</td>
+<td>1–5s per API call</td>
+</tr>
+<tr>
+<td>Cost</td>
+<td>Zero</td>
+<td>API usage fees</td>
+</tr>
+<tr>
+<td>Privacy</td>
+<td>No data leaves the runner</td>
+<td>Diff sent to external service</td>
+</tr>
+<tr>
+<td>Offline</td>
+<td>Works without internet</td>
+<td>Requires API key</td>
+</tr>
+<tr>
+<td>False positive rate</td>
+<td>Controlled by us</td>
+<td>Model-dependent</td>
+</tr>
+</tbody>
+</table>
+<h3 id="llm-integration-optional-isolated">LLM Integration (Optional, Isolated)</h3>
+<p>The <code>LLMReviewer</code> abstract interface in <code>reviewer.py</code> isolates any LLM logic:</p>
+<div class="codehilite"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">LLMReviewer</span><span class="p">(</span><span class="n">ABC</span><span class="p">):</span>
+    <span class="nd">@abstractmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">review_hunk</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">file</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">patch</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">Finding</span><span class="p">]:</span> <span class="o">...</span>
+</code></pre></div>
+
+<p>To add an LLM reviewer:
+1. Subclass <code>LLMReviewer</code>.
+2. Send <strong>only the diff hunk</strong> (not the whole file) to the LLM.
+3. Parse structured JSON output into <code>Finding</code> objects.
+4. Pass the instance to <code>ReviewerEngine(llm=MyLLMReviewer())</code>.</p>
+<p>The deterministic rules always run first; LLM findings are merged and deduplicated
+by the same <code>identity_key</code> mechanism. LLM crashes are caught silently.</p>
+<hr />
+<h2 id="8-test-results">8. Test Results</h2>
+<p>All tests pass against the 10 specified sample cases:</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Case</th>
+<th>Test</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Clean code</td>
+<td><code>TestCleanCode::test_no_findings</code></td>
+<td>✅ 0 findings</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Null dereference</td>
+<td><code>TestNullDereference</code></td>
+<td>✅ null-handling detected</td>
+</tr>
+<tr>
+<td>3</td>
+<td>async void</td>
+<td><code>TestAsyncVoid</code></td>
+<td>✅ async/error detected</td>
+</tr>
+<tr>
+<td>4</td>
+<td>.Result / .Wait()</td>
+<td><code>TestBlockingCalls</code></td>
+<td>✅ async/error detected</td>
+</tr>
+<tr>
+<td>5</td>
+<td>SRP violation</td>
+<td><code>TestSRPViolation</code></td>
+<td>✅ SOLID/info detected</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Multiple findings</td>
+<td><code>TestMultipleFindings</code></td>
+<td>✅ ≥2 findings, ≥2 categories</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Non-C# file</td>
+<td><code>TestNonCSharpFile</code></td>
+<td>✅ skipped silently</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Deleted file</td>
+<td><code>TestDeletedFile</code></td>
+<td>✅ 0 findings</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Empty patch</td>
+<td><code>TestEmptyPatch</code></td>
+<td>✅ 0 findings</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Duplicate run</td>
+<td><code>TestIntraRunDedup</code></td>
+<td>✅ no duplicate keys</td>
+</tr>
+</tbody>
+</table>
+<p>Additional tests cover:
+- Multi-hunk line number accuracy (<code>test_diff_parser.py</code>)
+- Second-run zero-new-comments guarantee (<code>test_duplicates.py::TestFilterDuplicates::test_second_run_produces_zero_new</code>)
+- Generated file skipping</p>
+<p>Run all tests:</p>
+<div class="codehilite"><pre><span></span><code>pytest<span class="w"> </span>tests/<span class="w"> </span>-v
+</code></pre></div>
+
+<hr />
+<h2 id="9-false-positives-false-negatives">9. False Positives / False Negatives</h2>
+<h3 id="known-false-positives">Known False Positives</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Scenario</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unsafe method deref</td>
+<td><code>var x = GetFoo()?.Bar</code> — safe navigation mistakenly flagged</td>
+<td>Fixed: <code>\.</code> preceded by <code>?</code> is excluded</td>
+</tr>
+<tr>
+<td><code>.Result</code></td>
+<td><code>var result = someDict["result"]</code></td>
+<td>Mitigated: requires <code>Task&lt;</code> or <code>Async</code> context on the same line</td>
+</tr>
+<tr>
+<td>Tight coupling (DIP)</td>
+<td><code>new HttpClient()</code> — framework type</td>
+<td>Mitigated: common value types / framework types are excluded</td>
+</tr>
+</tbody>
+</table>
+<h3 id="known-false-negatives">Known False Negatives</h3>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Scenario</th>
+<th>Limitation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Null dereference</td>
+<td>Variable assigned in a previous hunk, dereferenced in new hunk</td>
+<td>Hunk-local analysis only</td>
+</tr>
+<tr>
+<td>Missing await</td>
+<td><code>Task t = SomethingAsync()</code> stored but never awaited</td>
+<td>Inter-statement tracking required</td>
+</tr>
+<tr>
+<td>God class</td>
+<td>Class grows across many PRs</td>
+<td>Single-PR diff only</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="10-limitations">10. Limitations</h2>
+<ol>
+<li><strong>No cross-file analysis</strong> — each file's diff is reviewed independently.</li>
+<li><strong>No AST</strong> — regex patterns cannot understand C# type information or control flow.</li>
+<li><strong>Single PR scope</strong> — cannot detect issues introduced across multiple related PRs.</li>
+<li><strong>Large diffs</strong> — GitHub's API truncates patches for very large files; those are skipped.</li>
+<li><strong>Renamed files</strong> — treated as a new file; history is not considered.</li>
+<li><strong>No enforcement</strong> — findings are informational (<code>COMMENT</code> event); the PR is never blocked.</li>
+</ol>
+<hr />
+<h2 id="11-how-to-run">11. How to Run</h2>
+<h3 id="github-actions-primary">GitHub Actions (Primary)</h3>
+<ol>
+<li>Copy <code>.github/workflows/pr-sentry.yml</code> to your repository.</li>
+<li>Ensure <code>pull-requests: write</code> permission is enabled.</li>
+<li>Open or push to any pull request — the action runs automatically.</li>
+</ol>
+<h3 id="fastapi-server-local">FastAPI Server (Local)</h3>
+<div class="codehilite"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt
+uvicorn<span class="w"> </span>app.main:app<span class="w"> </span>--reload
+<span class="c1"># Open http://localhost:8000/docs</span>
+</code></pre></div>
+
+<h3 id="docker">Docker</h3>
+<div class="codehilite"><pre><span></span><code>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>pr-sentry:local<span class="w"> </span>.
+docker<span class="w"> </span>run<span class="w"> </span>-p<span class="w"> </span><span class="m">8000</span>:8000<span class="w"> </span>pr-sentry:local
+</code></pre></div>
+
+<h3 id="cli-pipeline-local">CLI Pipeline (Local)</h3>
+<div class="codehilite"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">GITHUB_TOKEN</span><span class="o">=</span>ghp_...
+<span class="nb">export</span><span class="w"> </span><span class="nv">GITHUB_REPOSITORY</span><span class="o">=</span>owner/repo
+<span class="nb">export</span><span class="w"> </span><span class="nv">PR_NUMBER</span><span class="o">=</span><span class="m">42</span>
+python<span class="w"> </span>-m<span class="w"> </span>scripts.run_review
+</code></pre></div>
+
+<h3 id="tests">Tests</h3>
+<div class="codehilite"><pre><span></span><code>pytest<span class="w"> </span>tests/<span class="w"> </span>-v<span class="w"> </span>--tb<span class="o">=</span>short
+</code></pre></div>
+</body>
+</html>
