@@ -315,3 +315,332 @@ async def run_demo(req: DemoRunRequest):
         "findings": findings,
         "timeline": timeline_steps,
     }
+
+
+# ---------------------------------------------------------------------------
+# Real GitHub API Integration
+# ---------------------------------------------------------------------------
+
+def _gh_headers(token: str) -> dict:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def _gh_get(token: str, path: str, params: dict | None = None):
+    import httpx
+    url = f"https://api.github.com{path}"
+    resp = httpx.get(url, headers=_gh_headers(token), params=params, timeout=15)
+    if not resp.is_success:
+        raise HTTPException(status_code=resp.status_code, detail=f"GitHub API error: {resp.text[:200]}")
+    return resp.json()
+
+
+class GithubConnectRequest(BaseModel):
+    token: str
+    repo: Optional[str] = None   # "owner/repo" — if provided, sync that repo immediately
+
+
+@app.post("/api/github/connect", summary="Connect GitHub token & sync repos", tags=["GitHub"])
+async def github_connect(req: GithubConnectRequest):
+    """Store PAT, verify identity, and sync the user's repositories into the local DB."""
+    token = req.token.strip()
+
+    # Verify identity
+    user_data = _gh_get(token, "/user")
+    login = user_data.get("login", "unknown")
+
+    # Persist token + user in settings
+    db.update_settings({
+        "github_token": token,
+        "github_connected": "true",
+        "github_user": login,
+    })
+
+    # Fetch user's repos (up to 30)
+    repos_data = _gh_get(token, "/user/repos", {"per_page": 30, "sort": "updated", "type": "all"})
+
+    synced = []
+    for r in repos_data:
+        full_name = r["full_name"]
+        owner, name = full_name.split("/", 1)
+        # Insert or update repo in DB
+        with db.get_connection() as conn:
+            conn.execute("""
+                INSERT OR REPLACE INTO repos
+                (id, name, owner, default_branch, last_reviewed_at, total_reviews, open_prs, issues_count, health_score)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                full_name, name, owner,
+                r.get("default_branch", "main"),
+                time.time(), 0,
+                r.get("open_issues_count", 0), 0, 100,
+            ))
+            conn.commit()
+        synced.append(full_name)
+
+    # Log activity
+    with db.get_connection() as conn:
+        conn.execute(
+            "INSERT INTO activity (type, title, detail, timestamp) VALUES (?,?,?,?)",
+            ("github_connect", f"GitHub Connected as @{login}", f"Synced {len(synced)} repositories from GitHub API", time.time())
+        )
+        conn.commit()
+
+    return {
+        "status": "connected",
+        "github_user": login,
+        "avatar_url": user_data.get("avatar_url"),
+        "repos_synced": len(synced),
+        "repos": synced[:10],
+    }
+
+
+@app.get("/api/github/repos", summary="List real GitHub repos", tags=["GitHub"])
+async def github_list_repos():
+    """Return repos synced from real GitHub API."""
+    settings = db.get_settings()
+    token = settings.get("github_token", "")
+    if not token:
+        raise HTTPException(status_code=401, detail="No GitHub token configured. Use /api/github/connect first.")
+    repos_data = _gh_get(token, "/user/repos", {"per_page": 30, "sort": "updated", "type": "all"})
+    return {
+        "repositories": [
+            {
+                "full_name": r["full_name"],
+                "name": r["name"],
+                "owner": r["owner"]["login"],
+                "default_branch": r.get("default_branch", "main"),
+                "open_prs": r.get("open_issues_count", 0),
+                "language": r.get("language"),
+                "description": r.get("description", ""),
+                "html_url": r.get("html_url", ""),
+                "updated_at": r.get("updated_at", ""),
+            }
+            for r in repos_data
+        ]
+    }
+
+
+class SyncPRsRequest(BaseModel):
+    repo: str   # "owner/repo"
+    state: str = "open"   # open | closed | all
+
+
+@app.post("/api/github/sync-prs", summary="Sync real open PRs from a GitHub repo", tags=["GitHub"])
+async def github_sync_prs(req: SyncPRsRequest):
+    """Fetch open pull requests from a real GitHub repo and store them in the local DB."""
+    settings = db.get_settings()
+    token = settings.get("github_token", "")
+    if not token:
+        raise HTTPException(status_code=401, detail="No GitHub token. Connect first via /api/github/connect.")
+
+    prs_data = _gh_get(token, f"/repos/{req.repo}/pulls", {
+        "state": req.state, "per_page": 30, "sort": "updated"
+    })
+
+    synced = []
+    for pr in prs_data:
+        pr_id = f"gh-{req.repo.replace('/', '-')}-{pr['number']}"
+        author = pr["user"]["login"] if pr.get("user") else "unknown"
+        branch = pr["head"]["ref"] if pr.get("head") else "unknown"
+        with db.get_connection() as conn:
+            conn.execute("""
+                INSERT OR REPLACE INTO pull_requests
+                (id, repo_id, number, title, author, branch, status, review_status, created_at, updated_at, findings_count)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            """, (
+                pr_id, req.repo, pr["number"], pr["title"],
+                author, branch,
+                pr.get("state", "open"), "pending",
+                time.time(), time.time(), 0
+            ))
+            conn.commit()
+        synced.append({"id": pr_id, "number": pr["number"], "title": pr["title"], "author": author})
+
+    # Log activity
+    with db.get_connection() as conn:
+        conn.execute(
+            "INSERT INTO activity (type, title, detail, timestamp) VALUES (?,?,?,?)",
+            ("pr_sync", f"Synced PRs from {req.repo}", f"Imported {len(synced)} pull request(s) from GitHub", time.time())
+        )
+        conn.commit()
+
+    return {"status": "ok", "repo": req.repo, "pull_requests_synced": len(synced), "pull_requests": synced}
+
+
+class ReviewGithubPRRequest(BaseModel):
+    repo: str        # "owner/repo"
+    pr_number: int
+    post_review: bool = False   # if True, post review back to GitHub
+
+
+@app.post("/api/github/review-pr", summary="Review a real GitHub PR with PR Sentry engine", tags=["GitHub"])
+async def github_review_pr(req: ReviewGithubPRRequest):
+    """
+    Fetch a real PR's diff from GitHub, run every PR Sentry detector on it,
+    persist the findings, and optionally post the review back to GitHub.
+    """
+    settings = db.get_settings()
+    token = settings.get("github_token", "")
+    if not token:
+        raise HTTPException(status_code=401, detail="No GitHub token. Connect first via /api/github/connect.")
+
+    # 1. Fetch PR metadata
+    pr_meta = _gh_get(token, f"/repos/{req.repo}/pulls/{req.pr_number}")
+    commit_sha = pr_meta["head"]["sha"]
+    pr_title = pr_meta.get("title", "")
+    author = pr_meta["user"]["login"] if pr_meta.get("user") else "unknown"
+    branch = pr_meta["head"]["ref"] if pr_meta.get("head") else "unknown"
+
+    # 2. Fetch PR files (diffs)
+    files_data = _gh_get(token, f"/repos/{req.repo}/pulls/{req.pr_number}/files", {"per_page": 100})
+
+    # 3. Run review engine on each .cs file
+    t0 = time.time()
+    all_findings = []
+    reviewed_files = []
+    for f_entry in files_data:
+        filename = f_entry.get("filename", "")
+        patch = f_entry.get("patch", "")
+        if not filename.endswith(".cs") or not patch:
+            continue
+        findings = _engine.review(file=filename, patch=patch)
+        all_findings.extend(findings)
+        reviewed_files.append({
+            "filename": filename,
+            "status": f_entry.get("status", "modified"),
+            "additions": f_entry.get("additions", 0),
+            "deletions": f_entry.get("deletions", 0),
+            "findings": len(findings),
+        })
+
+    exec_ms = int((time.time() - t0) * 1000)
+
+    # 4. Persist to DB
+    pr_id = f"gh-{req.repo.replace('/', '-')}-{req.pr_number}"
+    finding_dicts = []
+    for f in all_findings:
+        d = f.model_dump()
+        d["file"] = f.file
+        finding_dicts.append(d)
+
+    # Upsert PR record
+    with db.get_connection() as conn:
+        conn.execute("""
+            INSERT OR REPLACE INTO pull_requests
+            (id, repo_id, number, title, author, branch, status, review_status, created_at, updated_at, findings_count)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        """, (pr_id, req.repo, req.pr_number, pr_title, author, branch,
+              pr_meta.get("state", "open"), "reviewed",
+              time.time(), time.time(), len(all_findings)))
+        conn.commit()
+
+    # Record review run
+    db.record_review_run(
+        pr_id=pr_id,
+        repo_id=req.repo,
+        commit_sha=commit_sha,
+        findings=finding_dicts,
+        exec_time_ms=exec_ms,
+        duplicates_prevented=0,
+    )
+
+    solid_c  = sum(1 for f in all_findings if f.category.value == "SOLID")
+    null_c   = sum(1 for f in all_findings if f.category.value == "null-handling")
+    async_c  = sum(1 for f in all_findings if f.category.value == "async")
+
+    # 5. Optionally post review back to GitHub
+    posted = False
+    if req.post_review and all_findings:
+        try:
+            import httpx as _httpx
+            summary = (
+                f"## 🛡️ PR Sentry Review\n\n"
+                f"Analyzed **{len(reviewed_files)} C# file(s)** · "
+                f"Found **{len(all_findings)} issue(s)** "
+                f"(SOLID: {solid_c}, Null: {null_c}, Async: {async_c})\n\n"
+                f"*Powered by PR Sentry automated review engine*"
+            )
+            comments = []
+            for f in all_findings[:20]:  # GitHub limits inline comments
+                comments.append({
+                    "path": f.file,
+                    "line": f.line,
+                    "side": "RIGHT",
+                    "body": (
+                        f"**[PR Sentry · {f.category.value.upper()}]** `{f.severity.value.upper()}`\n\n"
+                        f"{f.message}\n\n"
+                        f"```\n{f.hunk_ref}\n```\n\n"
+                        f"💡 **Fix:** `{f.suggested_fix}`"
+                    ),
+                })
+            review_payload = {
+                "commit_id": commit_sha,
+                "body": summary,
+                "event": "COMMENT",
+                "comments": comments,
+            }
+            post_resp = _httpx.post(
+                f"https://api.github.com/repos/{req.repo}/pulls/{req.pr_number}/reviews",
+                headers=_gh_headers(token),
+                json=review_payload,
+                timeout=15,
+            )
+            posted = post_resp.is_success
+            logger.info("Posted review to GitHub: %s", post_resp.status_code)
+        except Exception as e:
+            logger.warning("Failed to post review to GitHub: %s", e)
+
+    return {
+        "status": "success",
+        "repo": req.repo,
+        "pr_number": req.pr_number,
+        "pr_title": pr_title,
+        "author": author,
+        "branch": branch,
+        "commit_sha": commit_sha,
+        "files_reviewed": len(reviewed_files),
+        "files": reviewed_files,
+        "execution_time_ms": exec_ms,
+        "total_findings": len(all_findings),
+        "solid_count": solid_c,
+        "null_count": null_c,
+        "async_count": async_c,
+        "review_posted_to_github": posted,
+        "findings": [
+            {
+                "id": f"gh-{i}",
+                "file_path": f.file,
+                "line": f.line,
+                "category": f.category.value,
+                "severity": f.severity.value,
+                "message": f.message,
+                "hunk_ref": f.hunk_ref,
+                "explanation": f.explanation,
+                "why_it_matters": f.why_it_matters,
+                "suggested_fix": f.suggested_fix,
+            }
+            for i, f in enumerate(all_findings)
+        ],
+    }
+
+
+@app.get("/api/github/user", summary="Get connected GitHub user info", tags=["GitHub"])
+async def github_user_info():
+    """Return the authenticated GitHub user's profile."""
+    settings = db.get_settings()
+    token = settings.get("github_token", "")
+    if not token:
+        return {"connected": False, "message": "No GitHub token configured."}
+    user = _gh_get(token, "/user")
+    return {
+        "connected": True,
+        "login": user.get("login"),
+        "name": user.get("name"),
+        "avatar_url": user.get("avatar_url"),
+        "public_repos": user.get("public_repos"),
+        "followers": user.get("followers"),
+    }
