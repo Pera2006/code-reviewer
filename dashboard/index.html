@@ -388,9 +388,44 @@
     <!-- 2. REPOSITORIES SCREEN -->
     <div class="page" id="page-repos">
       <div class="card" style="margin-bottom:20px;">
-        <div class="card-header"><div class="card-title">📦 Connected Repositories</div></div>
+        <div class="card-header" style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div class="card-title">📦 Connected Repositories</div>
+            <div style="font-size:0.72rem; color:var(--text-3); margin-top:2px;">Click any repository card to inspect details, sync PRs, or view health</div>
+          </div>
+          <button class="btn btn-ghost" onclick="fetchRealtimeData()" style="padding:4px 10px; font-size:0.75rem;">↻ Refresh Repos</button>
+        </div>
         <div class="card-body">
-          <div id="repos-grid" style="display:grid;grid-template-columns:repeat(3, 1fr);gap:16px;"></div>
+          <div id="repos-grid" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:16px;"></div>
+        </div>
+      </div>
+
+      <!-- REPO DETAIL INSPECTOR PANEL (SHOWN ON CARD CLICK) -->
+      <div class="card" id="repo-inspector-card" style="display:none; margin-top:20px; transition: all 0.3s ease; border:2px solid var(--accent-text);">
+        <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-elevated);">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span style="font-size:1.4rem;">📦</span>
+            <div>
+              <div class="card-title" id="repo-inspect-name" style="font-size:1.1rem; font-weight:800;">Repository Details</div>
+              <div style="font-size:0.72rem; color:var(--text-3);" id="repo-inspect-sub">Real-Time GitHub Repository Operations</div>
+            </div>
+          </div>
+          <button class="btn btn-ghost" onclick="closeRepoInspector()" style="padding:4px 10px;">✕ Close</button>
+        </div>
+        <div class="card-body" style="padding:20px;">
+          <div style="display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; align-items:center;">
+            <button class="btn btn-primary" id="repo-btn-sync-prs" onclick="syncRepoPRsFromInspector()">
+              🔄 Sync PRs from GitHub API
+            </button>
+            <button class="btn btn-ghost" onclick="filterPullsByRepoFromInspector()" style="border:1px solid var(--border);">
+              🔀 Filter &amp; View Repo PRs
+            </button>
+            <a id="repo-btn-gh-link" target="_blank" class="btn btn-ghost" style="border:1px solid var(--border); text-decoration:none;">
+              🌐 View on GitHub ↗
+            </a>
+          </div>
+          <div id="repo-inspect-feedback" style="font-size:0.75rem; color:var(--green); margin-bottom:12px; display:none; padding:8px 12px; background:rgba(16,185,129,0.08); border-radius:var(--radius-sm);"></div>
+          <div id="repo-inspect-prs-list"></div>
         </div>
       </div>
     </div>
@@ -860,6 +895,97 @@ function renderActivityList(logs) {
   `).join('');
 }
 
+let _selectedRepoId = null;
+
+function clickRepo(repoId, name, owner, health, openPrs) {
+  _selectedRepoId = repoId;
+  const inspector = document.getElementById('repo-inspector-card');
+  inspector.style.display = 'block';
+  document.getElementById('repo-inspect-name').textContent = `${owner}/${name}`;
+  document.getElementById('repo-inspect-sub').textContent = `Health: ${health}% · Open PRs: ${openPrs} · Click sync below to fetch real GitHub PRs`;
+  
+  const ghLink = document.getElementById('repo-btn-gh-link');
+  ghLink.href = repoId.startsWith('http') ? repoId : `https://github.com/${repoId}`;
+  
+  const feedback = document.getElementById('repo-inspect-feedback');
+  feedback.style.display = 'none';
+
+  loadRepoPRsList(repoId);
+  inspector.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function closeRepoInspector() {
+  document.getElementById('repo-inspector-card').style.display = 'none';
+}
+
+async function syncRepoPRsFromInspector() {
+  if (!_selectedRepoId) return;
+  const feedback = document.getElementById('repo-inspect-feedback');
+  feedback.style.display = 'block';
+  feedback.style.color = 'var(--text-3)';
+  feedback.textContent = `🔄 Syncing pull requests from GitHub for ${_selectedRepoId}...`;
+  
+  try {
+    const resp = await fetch('/api/github/sync-prs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo: _selectedRepoId, state: 'open' })
+    });
+    const data = await resp.json();
+    if (resp.ok) {
+      feedback.style.color = 'var(--green)';
+      feedback.textContent = `✓ Synced ${data.pull_requests_synced} pull request(s) from GitHub API!`;
+      fetchRealtimeData();
+      loadRepoPRsList(_selectedRepoId);
+    } else {
+      feedback.style.color = 'var(--null-color)';
+      feedback.textContent = `Sync failed: ${data.detail || 'Could not fetch PRs'}`;
+    }
+  } catch (e) {
+    feedback.style.color = 'var(--null-color)';
+    feedback.textContent = 'Error connecting to GitHub API.';
+  }
+}
+
+function filterPullsByRepoFromInspector() {
+  nav('pulls');
+}
+
+async function loadRepoPRsList(repoId) {
+  const container = document.getElementById('repo-inspect-prs-list');
+  container.innerHTML = `<div style="font-size:0.75rem; color:var(--text-3); font-style:italic;">Loading pull requests...</div>`;
+  try {
+    const resp = await fetch('/api/pulls');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const repoPRs = (data.pull_requests || []).filter(p => p.repo_id === repoId || p.repo_name === repoId || (repoId.includes('/') && p.repo_id && p.repo_id.endsWith(repoId.split('/')[1])));
+    if (!repoPRs.length) {
+      container.innerHTML = `<div style="padding:14px; background:var(--bg-elevated); border-radius:var(--radius-sm); border:1px solid var(--border); font-size:0.78rem; color:var(--text-3); text-align:center;">No local PRs synced yet for <strong>${esc(repoId)}</strong>. Click <strong>Sync PRs from GitHub API</strong> above to pull open PRs.</div>`;
+      return;
+    }
+    container.innerHTML = `
+      <div style="font-size:0.8rem; font-weight:700; margin-bottom:8px;">Synced Pull Requests (${repoPRs.length}):</div>
+      <table class="data-table">
+        <thead><tr><th>PR #</th><th>Title</th><th>Author</th><th>Branch</th><th>Findings</th><th>Action</th></tr></thead>
+        <tbody>
+          ${repoPRs.map(pr => `
+            <tr>
+              <td><strong>#${pr.number}</strong></td>
+              <td>${esc(pr.title)}</td>
+              <td>@${pr.author}</td>
+              <td><code style="font-family:var(--font-mono);">${pr.branch}</code></td>
+              <td><span class="tag ${pr.findings_count ? 'tag-null' : 'tag-green'}">${pr.findings_count} findings</span></td>
+              <td><button class="btn btn-ghost" style="padding:4px 8px; font-size:0.7rem;" onclick="viewPRDetail('${pr.id}')">Inspect Diff</button></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+  } catch (e) {
+    container.innerHTML = `<div style="font-size:0.75rem; color:var(--null-color);">Failed to load repo PRs.</div>`;
+  }
+}
+
 function renderRepos(repos) {
   const el = document.getElementById('repos-grid');
   if (!repos || !repos.length) {
@@ -867,18 +993,21 @@ function renderRepos(repos) {
     return;
   }
   el.innerHTML = repos.map(r => `
-    <div class="card" style="padding:18px;">
+    <div class="card repo-card-item" onclick="clickRepo('${r.id}', '${esc(r.name)}', '${esc(r.owner)}', ${r.health_score}, ${r.open_prs})" style="padding:18px; cursor:pointer; transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease; border: 1px solid var(--border);" onmouseover="this.style.borderColor='var(--accent-text)'; this.style.transform='translateY(-2px)';" onmouseout="this.style.borderColor='var(--border)'; this.style.transform='none';">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
         <div>
-          <div style="font-size:0.9rem; font-weight:800;">${r.name}</div>
-          <div style="font-size:0.7rem; color:var(--text-3);">${r.owner} · branch: ${r.default_branch}</div>
+          <div style="font-size:0.95rem; font-weight:800; color:var(--text-1);">${esc(r.name)}</div>
+          <div style="font-size:0.72rem; color:var(--text-3); margin-top:2px;">${esc(r.owner)} · branch: <code style="font-family:var(--font-mono);">${r.default_branch || 'main'}</code></div>
         </div>
         <span class="tag tag-green">Health ${r.health_score}%</span>
       </div>
-      <div style="font-size:0.75rem; color:var(--text-2); display:flex; gap:16px;">
+      <div style="font-size:0.75rem; color:var(--text-2); display:flex; gap:16px; align-items:center; margin-bottom:8px;">
         <span>Total Reviews: <strong>${r.total_reviews}</strong></span>
-        <span>Open PRs: <strong>${r.open_prs}</strong></span>
+        <span>Open PRs: <strong style="color:var(--accent-text);">${r.open_prs}</strong></span>
         <span>Issues: <strong style="color:var(--null-color);">${r.issues_count}</strong></span>
+      </div>
+      <div style="font-size:0.7rem; color:var(--accent-text); font-weight:700; display:flex; align-items:center; gap:4px; padding-top:6px; border-top:1px dashed var(--border);">
+        Click to inspect &amp; sync PRs →
       </div>
     </div>
   `).join('');
