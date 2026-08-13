@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PR Sentry — Automated GitHub C# Code Reviewer</title>
+  <meta name="description" content="PR Sentry — AI-Powered Pull Request Intelligence for C# code." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #ffffff;
+      --bg-card:     #ffffff;
+      --bg-elevated: #f8fafc;
+      --bg-input:    #f1f5f9;
+      --border:      #e2e8f0;
+      --border-glow: #09090b;
+
+      --accent:      #09090b;
+      --accent-2:    #27272a;
+      --accent-glow: rgba(9,9,11,0.08);
+      --accent-text: #09090b;
+
+      --solid-color: #18181b; /* Charcoal/Black */
+      --null-color:  #d97706; /* Amber */
+      --async-color: #2563eb; /* Blue */
+      --green:       #16a34a; /* Green */
+      --red:         #dc2626; /* Red */
+
+      --text-1: #09090b;
+      --text-2: #3f3f46;
+      --text-3: #71717a;
+
+      --radius-sm: 6px;
+      --radius:    10px;
+      --radius-lg: 14px;
+      --radius-xl: 18px;
+
+      --shadow: 0 1px 3px rgba(0,0,0,0.05), 0 1px 2px rgba(0,0,0,0.1);
+      --shadow-lg: 0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1);
+
+      --font: 'Inter', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+
+      --transition: 0.15s ease;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text-1);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+    .bg-mesh {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background:
+        radial-gradient(circle at 10% 20%, rgba(241,245,249,0.8) 0%, transparent 40%),
+        radial-gradient(circle at 90% 80%, rgba(241,245,249,0.8) 0%, transparent 40%);
+    }
+
+    .app { position: relative; z-index: 1; display: flex; height: 100vh; overflow: hidden; }
+
+    /* ── Sidebar ─────────────────────────────────────────────────── */
+    .sidebar {
+      width: 250px; flex-shrink: 0;
+      background: #ffffff;
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+    }
+
+    .sidebar-logo {
+      padding: 20px;
+      display: flex; align-items: center; gap: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .logo-icon {
+      width: 36px; height: 36px;
+      background: #09090b; color: #ffffff;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px;
+    }
+    .logo-title { font-weight: 800; font-size: 1.05rem; color: #09090b; letter-spacing: -0.02em; }
+    .logo-sub { font-size: 0.65rem; color: var(--text-3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    .sidebar-nav { padding: 14px 10px; flex: 1; overflow-y: auto; }
+    .nav-section { font-size: 0.62rem; font-weight: 700; color: var(--text-3); letter-spacing: 0.08em; text-transform: uppercase; padding: 0 8px; margin: 12px 0 6px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: var(--radius-sm);
+      cursor: pointer; font-size: 0.85rem; font-weight: 500;
+      color: var(--text-2); transition: all var(--transition);
+      border: 1px solid transparent; margin-bottom: 2px;
+    }
+    .nav-item:hover { background: #f1f5f9; color: #09090b; }
+    .nav-item.active {
+      background: #09090b; color: #ffffff;
+      font-weight: 600;
+    }
+    .nav-item.active .icon { color: #ffffff; }
+    .nav-item .icon { font-size: 16px; width: 20px; text-align: center; flex-shrink: 0; color: var(--text-2); }
+    .badge-pill {
+      margin-left: auto; background: #09090b; color: #ffffff;
+      font-size: 0.62rem; font-weight: 700; padding: 2px 7px; border-radius: 10px;
+    }
+    .badge-pill.demo { background: #09090b; border: 1px solid #27272a; color: #ffffff; }
+
+    .sidebar-footer { padding: 14px 16px; border-top: 1px solid var(--border); }
+    .gh-status {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; background: #f8fafc;
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      font-size: 0.75rem; color: #09090b; font-weight: 600;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+
+    /* ── Main Layout ─────────────────────────────────────────────── */
+    .main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; background: #fafafa; }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(255,255,255,0.9); backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 28px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .page-head { display: flex; align-items: center; gap: 12px; }
+    .page-title { font-size: 1.05rem; font-weight: 800; color: #09090b; }
+    .page-sub { font-size: 0.75rem; color: var(--text-3); margin-top: 1px; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 16px; border-radius: var(--radius-sm);
+      font-size: 0.8rem; font-weight: 600; cursor: pointer;
+      border: none; transition: all var(--transition); font-family: var(--font);
+    }
+    .btn-primary {
+      background: #09090b;
+      color: #ffffff; box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    .btn-primary:hover { background: #27272a; transform: translateY(-1px); }
+    .btn-ghost { background: #ffffff; color: #09090b; border: 1px solid var(--border); }
+    .btn-ghost:hover { background: #f4f4f5; }
+
+    .page { display: none; padding: 28px; }
+    .page.active { display: block; animation: fadeIn 0.2s ease; }
+
+    /* ── Cards & Grid ────────────────────────────────────────────── */
+    .card { background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow); }
+    .card-header { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; background: #ffffff; }
+    .card-title { font-size: 0.875rem; font-weight: 800; color: #09090b; display: flex; align-items: center; gap: 8px; }
+    .card-body { padding: 20px; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 14px; margin-bottom: 24px; }
+    .stat-card {
+      background: #ffffff; border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      transition: all var(--transition); box-shadow: var(--shadow);
+    }
+    .stat-card:hover { border-color: #09090b; }
+    .stat-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .stat-icon { width: 32px; height: 32px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 16px; background: #f4f4f5; }
+    .stat-val { font-size: 1.6rem; font-weight: 800; color: #09090b; letter-spacing: -0.03em; }
+    .stat-lbl { font-size: 0.68rem; color: var(--text-3); font-weight: 700; }
+
+    /* ── Category Tags (High-Contrast White & Black) ────────────── */
+    .tag {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 8px; border-radius: 4px; font-size: 0.65rem; font-weight: 700;
+      letter-spacing: 0.03em; text-transform: uppercase;
+    }
+    .tag-solid { background: #09090b; color: #ffffff; border: 1px solid #09090b; }
+    .tag-null  { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+    .tag-async { background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
+    .tag-error { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .tag-green { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+
+    /* ── Diff Viewer (Stark Black & White Code Block) ───────────── */
+    .diff-container { background: #09090b; border: 1px solid #27272a; border-radius: var(--radius); overflow: hidden; font-family: var(--font-mono); color: #f4f4f5; }
+    .diff-header { padding: 10px 16px; background: #18181b; border-bottom: 1px solid #27272a; display: flex; align-items: center; justify-content: space-between; font-size: 0.75rem; color: #f4f4f5; }
+    .diff-file-name { color: #ffffff; font-weight: 700; }
+    .diff-stats { display: flex; gap: 8px; font-size: 0.7rem; }
+    .diff-added { color: #4ade80; }
+    .diff-removed { color: #f87171; }
+
+    .diff-code-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; line-height: 1.6; }
+    .diff-row { display: table-row; }
+    .diff-row:hover { background: rgba(255,255,255,0.05); }
+    .diff-num { display: table-cell; width: 44px; padding: 2px 10px; color: #71717a; text-align: right; user-select: none; border-right: 1px solid #27272a; font-size: 0.7rem; }
+    .diff-prefix { display: table-cell; width: 24px; padding: 2px 6px; text-align: center; user-select: none; color: #a1a1aa; }
+    .diff-text { display: table-cell; padding: 2px 12px; white-space: pre-wrap; word-break: break-all; }
+
+    .diff-row.add { background: rgba(74,222,128,0.12); }
+    .diff-row.add .diff-prefix, .diff-row.add .diff-text { color: #4ade80; }
+    .diff-row.hunk { background: #27272a; color: #a1a1aa; font-weight: 600; }
+
+    /* Inline Finding Marker in Diff */
+    .diff-finding-row { background: #18181b; border-top: 1px solid #27272a; border-bottom: 1px solid #27272a; }
+    .diff-finding-card {
+      margin: 8px 16px 8px 60px; padding: 12px 16px;
+      border-radius: var(--radius-sm); border-left: 4px solid #ffffff;
+      background: #09090b; border: 1px solid #27272a; color: #ffffff;
+    }
+    .df-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .df-title { font-size: 0.78rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .df-msg { font-size: 0.75rem; color: #d4d4d8; line-height: 1.5; font-family: var(--font); }
+
+    /* ── Finding Side Panel / Drawer ────────────────────────────── */
+    .drawer {
+      position: fixed; right: -440px; top: 0; bottom: 0; width: 440px;
+      background: #ffffff; border-left: 1px solid var(--border);
+      box-shadow: var(--shadow-lg); z-index: 100; transition: right 0.25s ease;
+      display: flex; flex-direction: column;
+    }
+    .drawer.open { right: 0; }
+    .drawer-head { padding: 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+    .drawer-body { padding: 20px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .drawer-close { background: transparent; border: none; color: #09090b; font-size: 20px; cursor: pointer; }
+
+    .detail-box { background: #f8fafc; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; }
+    .detail-lbl { font-size: 0.68rem; text-transform: uppercase; color: var(--text-3); font-weight: 700; margin-bottom: 6px; }
+    .detail-val { font-size: 0.8rem; color: #09090b; line-height: 1.5; }
+
+    /* ── Review Timeline ────────────────────────────────────────── */
+    .timeline-flow { display: flex; flex-direction: column; gap: 14px; padding: 10px 0; }
+    .tl-step { display: flex; align-items: flex-start; gap: 16px; position: relative; }
+    .tl-step:not(:last-child)::after {
+      content: ''; position: absolute; left: 19px; top: 38px; bottom: -18px; width: 2px;
+      background: var(--border);
+    }
+    .tl-step.done:not(:last-child)::after { background: #09090b; }
+    .tl-badge {
+      width: 40px; height: 40px; border-radius: 50%; background: #ffffff;
+      border: 2px solid var(--border); display: flex; align-items: center; justify-content: center;
+      font-size: 16px; font-weight: 700; flex-shrink: 0; z-index: 1; color: #09090b;
+    }
+    .tl-step.done .tl-badge { border-color: #09090b; background: #09090b; color: #ffffff; }
+    .tl-info { flex: 1; padding-top: 6px; }
+    .tl-name { font-size: 0.85rem; font-weight: 800; color: #09090b; }
+    .tl-desc { font-size: 0.72rem; color: var(--text-3); margin-top: 2px; }
+
+    /* ── Table Styling ──────────────────────────────────────────── */
+    .data-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+<div class="bg-mesh"></div>
+
+<!-- ── Landing / Login Overlay Modal ────────────────────────────── -->
+<div class="modal-overlay" id="landing-modal" style="display:none;">
+  <div class="login-card">
+    <div class="logo-icon" style="margin: 0 auto 16px; width:54px; height:54px; font-size:28px;">🛡️</div>
+    <h2 style="font-size:1.4rem; font-weight:800; margin-bottom:6px;">PR Sentry</h2>
+    <p style="font-size:0.8rem; color:var(--text-3); margin-bottom:24px;">AI-Powered Pull Request Intelligence for C# Code</p>
+    <button class="btn btn-primary" style="width:100%; justify-center; padding:12px; font-size:0.88rem;" onclick="connectGitHub()">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+      Connect with GitHub
+    </button>
+    <div style="margin-top:16px; font-size:0.72rem; color:var(--green);">✓ OAuth Token Active · Ready for automated reviews</div>
+  </div>
+</div>
+
+<div class="app">
+  <!-- ── Sidebar ───────────────────────────────────────────────── -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="logo-icon">🛡️</div>
+      <div>
+        <div class="logo-title">PR Sentry</div>
+        <div class="logo-sub">PR Intelligence</div>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section">★ Main Workspace</div>
+      <div class="nav-item active" onclick="nav('pr-review', this)"><span class="icon">🔍</span> PR Review Page</div>
+
+      <div class="nav-section">Overview & Repos</div>
+      <div class="nav-item" onclick="nav('dashboard', this)"><span class="icon">📊</span> Dashboard</div>
+      <div class="nav-item" onclick="nav('repos', this)"><span class="icon">📦</span> Repositories</div>
+      <div class="nav-item" onclick="nav('pulls', this)"><span class="icon">🔀</span> Pull Requests</div>
+
+      <div class="nav-section">Audit & Insights</div>
+      <div class="nav-item" onclick="nav('reviews', this)"><span class="icon">📜</span> Review History</div>
+      <div class="nav-item" onclick="nav('analytics', this)"><span class="icon">📈</span> Analytics</div>
+
+      <div class="nav-section">Presentation</div>
+      <div class="nav-item" onclick="nav('upload', this)" style="border:1px solid #09090b;"><span class="icon">📤</span> Upload C# File <span class="badge-pill" style="background:#09090b;color:#fff;">New</span></div>
+      <div class="nav-item" onclick="nav('demo', this)"><span class="icon">⭐</span> Live Demo <span class="badge-pill demo">Hackathon</span></div>
+
+      <div class="nav-section">Configuration</div>
+      <div class="nav-item" onclick="nav('settings', this)"><span class="icon">⚙️</span> Settings</div>
+      <div class="nav-item" onclick="nav('status', this)"><span class="icon">🟢</span> System Status</div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="gh-status">
+        <div class="dot"></div>
+        <div>
+          <div style="font-weight:700;font-size:0.72rem;">GitHub Connected</div>
+          <div style="font-size:0.62rem;opacity:0.8;" id="gh-user-label">@dev-sentry-admin</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Main Area ─────────────────────────────────────────────── -->
+  <main class="main">
+    <div class="topbar">
+      <div class="page-head">
+        <div>
+          <div class="page-title" id="page-title">Pull Request Review Page</div>
+          <div class="page-sub" id="page-sub">Main diff review workspace & inline findings</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px;">
+        <button class="btn btn-ghost" onclick="fetchRealtimeData()">↻ Sync API</button>
+        <button class="btn btn-primary" onclick="nav('demo', document.querySelector('.nav-item:nth-child(8)'))">⚡ Live Demo Mode</button>
+      </div>
+    </div>
+
+    <!-- 1. DASHBOARD SCREEN (SECONDARY) -->
+    <div class="page" id="page-dashboard">
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-head"><span class="stat-lbl">PULL REQUESTS</span><div class="stat-icon">🔀</div></div>
+          <div class="stat-val" id="st-prs">1</div>
+          <div style="font-size:0.68rem;color:var(--green);">Automated reviews</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-head"><span class="stat-lbl">ISSUES DETECTED</span><div class="stat-icon">⚠️</div></div>
+          <div class="stat-val" id="st-issues">3</div>
+          <div style="font-size:0.68rem;color:var(--null-color);">Grounded findings</div>
+        </div>
+        <div class="stat-card" style="border-top:3px solid var(--solid-color);">
+          <div class="stat-head"><span class="stat-lbl">SOLID ISSUES</span><div class="stat-icon" style="color:var(--solid-color);">🟣</div></div>
+          <div class="stat-val" id="st-solid">1</div>
+          <div style="font-size:0.68rem;color:var(--text-3);">SRP / Coupling</div>
+        </div>
+        <div class="stat-card" style="border-top:3px solid var(--null-color);">
+          <div class="stat-head"><span class="stat-lbl">NULL-SAFETY</span><div class="stat-icon" style="color:var(--null-color);">🟡</div></div>
+          <div class="stat-val" id="st-null">1</div>
+          <div style="font-size:0.68rem;color:var(--text-3);">Dereference / !.</div>
+        </div>
+        <div class="stat-card" style="border-top:3px solid var(--async-color);">
+          <div class="stat-head"><span class="stat-lbl">ASYNC ISSUES</span><div class="stat-icon" style="color:var(--async-color);">🔵</div></div>
+          <div class="stat-val" id="st-async">1</div>
+          <div style="font-size:0.68rem;color:var(--text-3);">async void / .Result</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-head"><span class="stat-lbl">DUPES SKIPPED</span><div class="stat-icon">🔁</div></div>
+          <div class="stat-val" id="st-dupes">2</div>
+          <div style="font-size:0.68rem;color:var(--green);">Duplicates prevented</div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header"><div class="card-title">📋 Recent Pull Request Reviews</div></div>
+          <div style="padding:0;">
+            <table class="data-table" id="db-prs-table">
+              <thead><tr><th>PR #</th><th>Title</th><th>Author</th><th>Issues</th><th>Status</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">🕐 Real-Time Activity Log</div></div>
+          <div class="card-body">
+            <div id="db-activity-list" style="display:flex;flex-direction:column;gap:12px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. REPOSITORIES SCREEN -->
+    <div class="page" id="page-repos">
+      <div class="card" style="margin-bottom:20px;">
+        <div class="card-header"><div class="card-title">📦 Connected Repositories</div></div>
+        <div class="card-body">
+          <div id="repos-grid" style="display:grid;grid-template-columns:repeat(3, 1fr);gap:16px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. PULL REQUESTS SCREEN -->
+    <div class="page" id="page-pulls">
+      <div class="card">
+        <div class="card-header"><div class="card-title">🔀 Repository Pull Requests</div></div>
+        <div style="padding:0;">
+          <table class="data-table" id="pulls-table">
+            <thead><tr><th>PR #</th><th>Repository</th><th>Title</th><th>Author</th><th>Branch</th><th>Findings</th><th>Action</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. PULL REQUEST REVIEW PAGE ⭐ & 5. DIFF VIEWER (MAIN WORKSPACE) -->
+    <div class="page active" id="page-pr-review">
+      <!-- Header -->
+      <div class="card" style="margin-bottom:18px; border-left:4px solid var(--accent);">
+        <div class="card-body" style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px;">
+          <div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span class="tag tag-solid" style="font-size:0.8rem;" id="pr-detail-number">PR #—</span>
+              <h2 style="font-size:1.1rem; font-weight:800;" id="pr-detail-title">No PR Loaded</h2>
+            </div>
+            <div style="font-size:0.75rem; color:var(--text-3); margin-top:6px; display:flex; gap:16px;">
+              <span id="pr-detail-author">Author: <strong>—</strong></span>
+              <span id="pr-detail-branch">Branch: <code style="font-family:var(--font-mono);color:var(--accent-text);">—</code></span>
+              <span id="pr-detail-repo">Repo: <strong>—</strong></span>
+              <span id="pr-detail-status">Status: <span class="tag tag-green">—</span></span>
+            </div>
+          </div>
+          <button class="btn btn-primary" onclick="nav('demo', document.querySelector('.nav-item:nth-child(8)'))">▶ Run Review Action</button>
+        </div>
+      </div>
+
+      <!-- Summary Cards -->
+      <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; margin-bottom:18px;">
+        <div class="stat-card"><span class="stat-lbl">TOTAL FINDINGS</span><div class="stat-val" id="prd-total">3</div></div>
+        <div class="stat-card" style="border-left:4px solid var(--solid-color);"><span class="stat-lbl">SOLID</span><div class="stat-val" style="color:var(--solid-color);" id="prd-solid">1</div></div>
+        <div class="stat-card" style="border-left:4px solid var(--null-color);"><span class="stat-lbl">NULL HANDLING</span><div class="stat-val" style="color:var(--null-color);" id="prd-null">1</div></div>
+        <div class="stat-card" style="border-left:4px solid var(--async-color);"><span class="stat-lbl">ASYNC</span><div class="stat-val" style="color:var(--async-color);" id="prd-async">1</div></div>
+      </div>
+
+      <!-- Main Area: Changed Files + Code Diff -->
+      <div style="display:grid; grid-template-columns: 240px 1fr; gap:18px;">
+        <!-- Left: Changed Files -->
+        <div class="card">
+          <div class="card-header"><div class="card-title">📁 Changed Files</div></div>
+          <div style="padding:10px;" id="pr-files-list"></div>
+        </div>
+
+        <!-- Right: Diff Viewer with Inline Finding Markers -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title" id="diff-file-title">📄 src/Services/OrderService.cs</div>
+            <div class="diff-stats"><span class="diff-added">+5 lines</span><span class="diff-removed">-0 lines</span></div>
+          </div>
+          <div class="diff-container" id="diff-viewer-area"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. REVIEW HISTORY SCREEN -->
+    <div class="page" id="page-reviews">
+      <div class="card">
+        <div class="card-header"><div class="card-title">📜 Review Execution Log</div></div>
+        <div style="padding:0;">
+          <table class="data-table" id="history-table">
+            <thead><tr><th>Review ID</th><th>PR #</th><th>Repository</th><th>Findings</th><th>SOLID</th><th>Null</th><th>Async</th><th>Dupes Skipped</th><th>Time (ms)</th><th>Date</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. ANALYTICS SCREEN -->
+    <div class="page" id="page-analytics">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header"><div class="card-title">📊 Issues by Category</div></div>
+          <div class="card-body">
+            <div style="display:flex; flex-direction:column; gap:16px;" id="analytics-categories"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">📦 Issues by Repository</div></div>
+          <div class="card-body">
+            <div style="display:flex; flex-direction:column; gap:16px;" id="analytics-repos"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 8. DEMO MODE ⭐ SCREEN -->
+    <div class="page" id="page-demo">
+      <div class="card" style="margin-bottom:20px; border:1px solid var(--border-glow);">
+        <div class="card-header">
+          <div class="card-title">⭐ Live Hackathon Demonstration Mode</div>
+          <button class="btn btn-primary" onclick="triggerDemoRun()" id="demo-run-btn">⚡ RUN REVIEW DEMO</button>
+        </div>
+        <div class="card-body">
+          <!-- Flow diagram -->
+          <div style="display:flex; align-items:center; justify-content:space-around; background:var(--bg-elevated); padding:16px; border-radius:var(--radius); margin-bottom:20px;">
+            <div style="text-align:center;"><div style="font-weight:800;color:var(--accent-text);">PR #128</div><div style="font-size:0.65rem;color:var(--text-3);">Pull Request Opened</div></div>
+            <div style="color:var(--text-3);">→</div>
+            <div style="text-align:center;"><div style="font-weight:800;color:var(--text-1);">OrderService.cs</div><div style="font-size:0.65rem;color:var(--text-3);">Changed C# Hunk</div></div>
+            <div style="color:var(--text-3);">→</div>
+            <div style="text-align:center;"><div style="font-weight:800;color:var(--null-color);">Issues Detected</div><div style="font-size:0.65rem;color:var(--text-3);">Line 38 & Line 42</div></div>
+            <div style="color:var(--text-3);">→</div>
+            <div style="text-align:center;"><div style="font-weight:800;color:var(--green);">GitHub Review Posted</div><div style="font-size:0.65rem;color:var(--text-3);">Inline Comments</div></div>
+          </div>
+
+          <!-- Step Timeline Visualizer -->
+          <div class="timeline-flow" id="demo-timeline-flow"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 9. SETTINGS SCREEN -->
+    <div class="page" id="page-settings">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-header"><div class="card-title">⚙️ Review Rules & Behaviour</div></div>
+          <div class="card-body">
+            <div class="toggle-row">
+              <div><div style="font-size:0.85rem;font-weight:600;">SOLID Detection</div><div style="font-size:0.72rem;color:var(--text-3);">SRP and tight-coupling heuristics</div></div>
+              <div class="sw on" onclick="toggleSw(this, 'rule_solid')"></div>
+            </div>
+            <div class="toggle-row">
+              <div><div style="font-size:0.85rem;font-weight:600;">Null-Safety Detection</div><div style="font-size:0.72rem;color:var(--text-3);">Unsafe dereference and !. operator</div></div>
+              <div class="sw on" onclick="toggleSw(this, 'rule_null')"></div>
+            </div>
+            <div class="toggle-row">
+              <div><div style="font-size:0.85rem;font-weight:600;">Async Correctness</div><div style="font-size:0.72rem;color:var(--text-3);">async void and blocking .Result/.Wait()</div></div>
+              <div class="sw on" onclick="toggleSw(this, 'rule_async')"></div>
+            </div>
+            <div class="toggle-row">
+              <div><div style="font-size:0.85rem;font-weight:600;">Inline Review Comments</div><div style="font-size:0.72rem;color:var(--text-3);">Post findings anchored to diff lines</div></div>
+              <div class="sw on" onclick="toggleSw(this, 'inline_comments')"></div>
+            </div>
+            <div class="toggle-row">
+              <div><div style="font-size:0.85rem;font-weight:600;">Duplicate Comment Prevention</div><div style="font-size:0.72rem;color:var(--text-3);">Filter previously posted inline comments</div></div>
+              <div class="sw on" onclick="toggleSw(this, 'dedup_enabled')"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><div class="card-title">🔒 Security & Integrations</div></div>
+          <div class="card-body">
+            <div style="font-size:0.85rem;font-weight:600;margin-bottom:4px;">GitHub OAuth & Token</div>
+            <p style="font-size:0.75rem;color:var(--text-3);margin-bottom:12px;">Using environment <code>GITHUB_TOKEN</code> from GitHub Actions runner context.</p>
+            <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);padding:10px;border-radius:6px;color:var(--green);font-size:0.75rem;margin-bottom:16px;">
+              ✓ Secrets secure · Permissions: contents:read, pull-requests:write
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 10. SYSTEM STATUS SCREEN -->
+    <div class="page" id="page-status">
+      <div class="stats-grid">
+        <div class="stat-card"><span class="stat-lbl">GITHUB API</span><div class="stat-val" style="color:var(--green);font-size:1.2rem;" id="sys-gh">Connected</div></div>
+        <div class="stat-card"><span class="stat-lbl">REVIEW ENGINE</span><div class="stat-val" style="color:var(--green);font-size:1.2rem;" id="sys-eng">Healthy</div></div>
+        <div class="stat-card"><span class="stat-lbl">DOCKER</span><div class="stat-val" style="color:var(--green);font-size:1.2rem;" id="sys-doc">Running</div></div>
+        <div class="stat-card"><span class="stat-lbl">SQLITE DB</span><div class="stat-val" style="color:var(--green);font-size:1.2rem;" id="sys-db">Connected</div></div>
+        <div class="stat-card"><span class="stat-lbl">LATENCY</span><div class="stat-val" style="font-size:1.2rem;" id="sys-lat">18ms</div></div>
+        <div class="stat-card"><span class="stat-lbl">ERRORS</span><div class="stat-val" style="color:var(--green);font-size:1.2rem;" id="sys-err">0</div></div>
+      </div>
+    </div>
+
+    <!-- 11. UPLOAD C# FILE SCREEN -->
+    <div class="page" id="page-upload">
+      <div class="card" style="max-width:700px; margin:0 auto;">
+        <div class="card-header">
+          <div class="card-title">📤 Upload a C# File for Instant Review</div>
+          <div style="font-size:0.72rem; color:var(--text-3);">Supports .cs files · UTF-8 · All SOLID, Null-Handling &amp; Async rules apply</div>
+        </div>
+        <div class="card-body">
+          <!-- Drop Zone -->
+          <div id="upload-zone"
+            onclick="document.getElementById('cs-file-input').click()"
+            ondragover="event.preventDefault(); this.style.background='#f1f5f9';"
+            ondragleave="this.style.background='';"
+            ondrop="handleDrop(event)"
+            style="border:2px dashed #09090b; border-radius:var(--radius-lg); padding:48px 24px;
+                   text-align:center; cursor:pointer; transition:background 0.2s; background:#fafafa;">
+            <div style="font-size:2.5rem; margin-bottom:12px;">📁</div>
+            <div style="font-weight:800; font-size:1rem; margin-bottom:6px;">Drop your C# file here</div>
+            <div style="font-size:0.75rem; color:var(--text-3);">or click to browse — accepts .cs files only</div>
+          </div>
+          <input type="file" id="cs-file-input" accept=".cs" style="display:none;" onchange="handleFileSelect(this)">
+
+          <!-- Selected File Info -->
+          <div id="upload-file-info" style="display:none; margin-top:14px; padding:12px 16px; background:var(--bg-elevated); border-radius:var(--radius-sm); border:1px solid var(--border); display:flex; align-items:center; justify-content:space-between;">
+            <div>
+              <div style="font-weight:700; font-size:0.82rem;" id="upload-filename-label">—</div>
+              <div style="font-size:0.7rem; color:var(--text-3);" id="upload-filesize-label">—</div>
+            </div>
+            <button class="btn btn-primary" id="upload-run-btn" onclick="uploadCsFile()" style="padding:8px 20px;">
+              ⚡ Run Review
+            </button>
+          </div>
+
+          <!-- Progress -->
+          <div id="upload-progress" style="display:none; margin-top:14px;">
+            <div style="font-size:0.75rem; color:var(--text-3); margin-bottom:6px;" id="upload-progress-label">Analyzing…</div>
+            <div style="height:4px; background:#e2e8f0; border-radius:2px; overflow:hidden;">
+              <div id="upload-progress-bar" style="height:100%; width:0%; background:#09090b; border-radius:2px; transition:width 0.4s ease;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div id="upload-results" style="display:none; margin-top:22px;">
+        <!-- Summary Cards -->
+        <div class="stats-grid" id="upload-stats-grid" style="margin-bottom:18px;"></div>
+
+        <!-- Findings Table -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">🔍 Inline Findings</div>
+            <div style="font-size:0.72rem; color:var(--text-3);" id="upload-scan-meta">—</div>
+          </div>
+          <div style="padding:0;">
+            <table class="data-table" id="upload-findings-table">
+              <thead>
+                <tr>
+                  <th>Line</th>
+                  <th>Category</th>
+                  <th>Severity</th>
+                  <th>Message</th>
+                  <th>Code Ref</th>
+                  <th>Suggested Fix</th>
+                </tr>
+              </thead>
+              <tbody id="upload-findings-body">
+                <tr><td colspan="6" style="text-align:center; color:var(--text-3); padding:18px; font-style:italic;">No findings yet. Upload a file to begin.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ── Finding Side Panel / Drawer ──────────────────────────── -->
+<div class="drawer" id="finding-drawer">
+  <div class="drawer-head">
+    <div style="font-weight:800; font-size:0.95rem;">Finding Details</div>
+    <button class="drawer-close" onclick="closeDrawer()">✕</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</div>
+
+<div class="toast-box" id="toast" style="display:none;">
+  <div style="font-size:20px;" id="toast-icon">✅</div>
+  <div>
+    <div style="font-size:0.8rem; font-weight:700;" id="toast-title"></div>
+    <div style="font-size:0.7rem; color:var(--text-3);" id="toast-sub"></div>
+  </div>
+</div>
+
+<script>
+// ── Page Navigation ────────────────────────────────────────────────────────
+const pages = {
+  dashboard: { title: 'Dashboard', sub: 'Overall repository & pull request health' },
+  repos:     { title: 'Repository Overview', sub: 'Connected GitHub repositories' },
+  pulls:     { title: 'Pull Requests', sub: 'All pull requests monitored by PR Sentry' },
+  'pr-review': { title: 'Pull Request Review Page', sub: 'Main diff review workspace & inline findings' },
+  reviews:   { title: 'Review History', sub: 'Audit log of automated review pipeline executions' },
+  analytics: { title: 'Analytics', sub: 'Developer & code quality metrics' },
+  demo:      { title: 'Live Demonstration Mode ⭐', sub: 'Interactive step-by-step hackathon demo' },
+  settings:  { title: 'Settings', sub: 'Review rules, behaviour & security configurations' },
+  status:    { title: 'System Status', sub: 'Real-time service health & monitoring' },
+};
+
+function nav(page, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('page-' + page).classList.add('active');
+  if (el) el.classList.add('active');
+  document.getElementById('page-title').textContent = pages[page].title;
+  document.getElementById('page-sub').textContent   = pages[page].sub;
+  if (page === 'pr-review') {
+    fetch('/api/pulls')
+      .then(r => r.json())
+      .then(data => {
+        if (data.pull_requests && data.pull_requests.length > 0) {
+          loadPRReviewDetail(data.pull_requests[0].id);
+        } else {
+          showEmptyPRReviewState();
+        }
+      })
+      .catch(err => {
+        console.error('Error auto-loading PR:', err);
+        showEmptyPRReviewState();
+      });
+  }
+}
+
+function viewPRDetail(prId) {
+  nav('pr-review');
+  loadPRReviewDetail(prId);
+}
+
+function connectGitHub() {
+  document.getElementById('landing-modal').style.display = 'none';
+  toast('Connected with GitHub!', 'Authenticated as @dev-sentry-admin');
+}
+
+// ── Real-Time API Fetchers ──────────────────────────────────────────────────
+async function fetchRealtimeData() {
+  try {
+    const dashResp = await fetch('/api/dashboard');
+    if (dashResp.ok) {
+      const data = await dashResp.json();
+      document.getElementById('st-prs').textContent    = data.total_prs;
+      document.getElementById('st-issues').textContent = data.total_findings;
+      document.getElementById('st-solid').textContent  = data.solid_count;
+      document.getElementById('st-null').textContent   = data.null_count;
+      document.getElementById('st-async').textContent  = data.async_count;
+      document.getElementById('st-dupes').textContent  = data.duplicates_prevented;
+      renderRecentPRs(data.recent_prs);
+      renderActivityList(data.activity_log);
+    }
+
+    const reposResp = await fetch('/api/repos');
+    if (reposResp.ok) {
+      const rdata = await reposResp.json();
+      renderRepos(rdata.repositories);
+    }
+
+    const pullsResp = await fetch('/api/pulls');
+    if (pullsResp.ok) {
+      const pdata = await pullsResp.json();
+      renderPullsTable(pdata.pull_requests);
+    }
+
+    const historyResp = await fetch('/api/reviews');
+    if (historyResp.ok) {
+      const hdata = await historyResp.json();
+      renderHistoryTable(hdata.reviews);
+    }
+
+    const analyticsResp = await fetch('/api/analytics');
+    if (analyticsResp.ok) {
+      const adata = await analyticsResp.json();
+      renderAnalytics(adata);
+    }
+
+    const statusResp = await fetch('/api/status');
+    if (statusResp.ok) {
+      const sdata = await statusResp.json();
+      document.getElementById('sys-gh').textContent  = sdata.github_api;
+      document.getElementById('sys-eng').textContent = sdata.reviewer_engine;
+      document.getElementById('sys-doc').textContent = sdata.docker_container;
+      document.getElementById('sys-db').textContent  = sdata.database;
+      document.getElementById('sys-lat').textContent = sdata.api_response_time_ms + 'ms';
+      document.getElementById('sys-err').textContent = sdata.errors;
+    }
+  } catch (err) {
+    console.error('API sync error:', err);
+  }
+}
+
+// ── Render Helpers ─────────────────────────────────────────────────────────
+function renderRecentPRs(prs) {
+  const tbody = document.querySelector('#db-prs-table tbody');
+  if (!prs || !prs.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-3); padding:18px; font-style:italic;">No pull requests reviewed yet. Connect a GitHub repository and open a PR to begin.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = prs.map(pr => `
+    <tr onclick="viewPRDetail('${pr.id}')" style="cursor:pointer;">
+      <td><strong>#${pr.number}</strong></td>
+      <td>${esc(pr.title)}</td>
+      <td>@${pr.author}</td>
+      <td><span class="tag ${pr.findings_count ? 'tag-null' : 'tag-green'}">${pr.findings_count} findings</span></td>
+      <td><span class="tag tag-green">${pr.review_status}</span></td>
+    </tr>
+  `).join('');
+}
+
+function renderActivityList(logs) {
+  const el = document.getElementById('db-activity-list');
+  if (!logs || !logs.length) {
+    el.innerHTML = `<div style="color:var(--text-3); font-size:0.75rem; font-style:italic; text-align:center; padding:16px;">No activity yet. Reviews will appear here automatically.</div>`;
+    return;
+  }
+  el.innerHTML = logs.map(l => `
+    <div style="background:var(--bg-elevated); padding:10px 14px; border-radius:var(--radius-sm); border:1px solid var(--border);">
+      <div style="font-size:0.78rem; font-weight:700; color:var(--text-1);">${esc(l.title)}</div>
+      <div style="font-size:0.7rem; color:var(--text-3); margin-top:2px;">${esc(l.detail)}</div>
+    </div>
+  `).join('');
+}
+
+function renderRepos(repos) {
+  const el = document.getElementById('repos-grid');
+  if (!repos || !repos.length) {
+    el.innerHTML = `<div style="grid-column:1/-1; text-align:center; color:var(--text-3); font-size:0.8rem; font-style:italic; padding:32px;">No repositories connected yet. Use the GitHub Connect button to add a repository.</div>`;
+    return;
+  }
+  el.innerHTML = repos.map(r => `
+    <div class="card" style="padding:18px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+        <div>
+          <div style="font-size:0.9rem; font-weight:800;">${r.name}</div>
+          <div style="font-size:0.7rem; color:var(--text-3);">${r.owner} · branch: ${r.default_branch}</div>
+        </div>
+        <span class="tag tag-green">Health ${r.health_score}%</span>
+      </div>
+      <div style="font-size:0.75rem; color:var(--text-2); display:flex; gap:16px;">
+        <span>Total Reviews: <strong>${r.total_reviews}</strong></span>
+        <span>Open PRs: <strong>${r.open_prs}</strong></span>
+        <span>Issues: <strong style="color:var(--null-color);">${r.issues_count}</strong></span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderPullsTable(prs) {
+  const tbody = document.querySelector('#pulls-table tbody');
+  if (!prs || !prs.length) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--text-3); padding:18px; font-style:italic;">No pull requests found. Open a PR in a connected GitHub repository to trigger a review.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = prs.map(pr => `
+    <tr>
+      <td><strong>#${pr.number}</strong></td>
+      <td>${esc(pr.repo_name || pr.repo_id || '—')}</td>
+      <td>${esc(pr.title)}</td>
+      <td>@${pr.author}</td>
+      <td><code style="font-family:var(--font-mono);">${pr.branch}</code></td>
+      <td><span class="tag tag-null">${pr.findings_count} findings</span></td>
+      <td><button class="btn btn-ghost" style="padding:4px 8px; font-size:0.7rem;" onclick="viewPRDetail('${pr.id}')">Inspect Diff</button></td>
+    </tr>
+  `).join('');
+}
+
+function formatDate(ts) {
+  if (!ts) return 'N/A';
+  const d = new Date(ts * 1000);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function renderHistoryTable(reviews) {
+  const tbody = document.querySelector('#history-table tbody');
+  if (!reviews || !reviews.length) {
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; color:var(--text-3); padding:18px; font-style:italic;">No review history yet. Reviews will be logged here automatically after each PR analysis.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = reviews.map(r => `
+    <tr>
+      <td><code style="font-family:var(--font-mono); font-size:0.7rem;">${r.id}</code></td>
+      <td><strong>#${r.pr_number || '—'}</strong></td>
+      <td>${esc(r.repo_name || r.repo_id || '—')}</td>
+      <td><span class="tag tag-null">${r.total_findings}</span></td>
+      <td><span class="tag tag-solid">${r.solid_count}</span></td>
+      <td><span class="tag tag-null">${r.null_count}</span></td>
+      <td><span class="tag tag-async">${r.async_count}</span></td>
+      <td>${r.duplicates_prevented}</td>
+      <td>${r.execution_time_ms} ms</td>
+      <td><strong style="color:#09090b;">${formatDate(r.created_at)}</strong></td>
+    </tr>
+  `).join('');
+}
+
+function renderAnalytics(data) {
+  const catEl = document.getElementById('analytics-categories');
+  const catMap = data.categories || {};
+  catEl.innerHTML = Object.entries(catMap).map(([cat, val]) => `
+    <div>
+      <div style="display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:4px;">
+        <span style="font-weight:700; text-transform:uppercase;">${cat}</span>
+        <strong>${val} issues</strong>
+      </div>
+      <div style="height:8px; background:var(--bg-elevated); border-radius:4px; overflow:hidden;">
+        <div style="height:100%; width:${Math.min(val * 30, 100)}%; background:var(${cat === 'async' ? '--async-color' : cat === 'SOLID' ? '--solid-color' : '--null-color'});"></div>
+      </div>
+    </div>
+  `).join('');
+
+  const repoEl = document.getElementById('analytics-repos');
+  const repos = data.repositories || [];
+  repoEl.innerHTML = repos.map(r => `
+    <div>
+      <div style="display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:4px;">
+        <span style="font-weight:700;">${r.name}</span>
+        <span>${r.issues} issues</span>
+      </div>
+      <div style="height:8px; background:var(--bg-elevated); border-radius:4px; overflow:hidden;">
+        <div style="height:100%; width:${Math.min(r.issues * 20, 100)}%; background:var(--accent);"></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ── Pull Request Review Page & Diff Viewer ──────────────────────────────────
+let _currentPRData = null;
+let _selectedFile = null;
+
+async function loadPRReviewDetail(prId) {
+  try {
+    const resp = await fetch('/api/pulls/' + prId);
+    if (!resp.ok) {
+      showEmptyPRReviewState();
+      return;
+    }
+    const data = await resp.json();
+    _currentPRData = data;
+    
+    // Update header details
+    document.getElementById('pr-detail-number').textContent = `PR #${data.number}`;
+    document.getElementById('pr-detail-title').textContent = data.title;
+    document.getElementById('pr-detail-author').innerHTML = `Author: <strong>@${data.author}</strong>`;
+    document.getElementById('pr-detail-branch').innerHTML = `Branch: <code style="font-family:var(--font-mono);color:var(--accent-text);">${data.branch}</code>`;
+    document.getElementById('pr-detail-repo').innerHTML = `Repo: <strong>${data.repo_name || data.repo_id || '—'}</strong>`;
+    
+    const statusTag = data.status === 'merged' ? 'tag-green' : 'tag-solid';
+    document.getElementById('pr-detail-status').innerHTML = `Status: <span class="tag ${statusTag}">${data.status.toUpperCase()}</span>`;
+
+    // Calculate metrics
+    document.getElementById('prd-total').textContent = data.findings.length;
+    let sc = 0, nc = 0, ac = 0;
+    data.findings.forEach(f => {
+      if (f.category === 'SOLID') sc++;
+      if (f.category === 'null-handling') nc++;
+      if (f.category === 'async') ac++;
+    });
+    document.getElementById('prd-solid').textContent = sc;
+    document.getElementById('prd-null').textContent  = nc;
+    document.getElementById('prd-async').textContent = ac;
+
+    // Get unique file paths from findings
+    const fileMap = {};
+    data.findings.forEach(f => {
+      const fn = f.file_path || f.file || 'Unknown.cs';
+      if (!fileMap[fn]) {
+        fileMap[fn] = [];
+      }
+      fileMap[fn].push(f);
+    });
+
+    const fileListEl = document.getElementById('pr-files-list');
+    const files = Object.keys(fileMap);
+    
+    if (files.length === 0) {
+      fileListEl.innerHTML = `<div style="padding:10px; color:var(--text-3); font-style:italic; font-size:0.75rem;">No files reviewed.</div>`;
+      document.getElementById('diff-file-title').textContent = 'No Files';
+      document.getElementById('diff-viewer-area').innerHTML = `<div style="text-align:center; color:var(--text-3); padding:40px; font-style:italic;">No findings or diff available.</div>`;
+      return;
+    }
+
+    // Default select first file
+    _selectedFile = files[0];
+    
+    // Render file list
+    renderFilesList(files, fileMap);
+    
+    // Render diff for selected file
+    showFileDiff(_selectedFile, fileMap[_selectedFile]);
+    
+  } catch (err) {
+    console.error('Error loading PR detail:', err);
+    showEmptyPRReviewState();
+  }
+}
+
+function showEmptyPRReviewState() {
+  document.getElementById('pr-detail-number').textContent = `PR #—`;
+  document.getElementById('pr-detail-title').textContent = `No Pull Request Loaded`;
+  document.getElementById('pr-detail-author').innerHTML = `Author: <strong>—</strong>`;
+  document.getElementById('pr-detail-branch').innerHTML = `Branch: <code style="font-family:var(--font-mono);color:var(--text-3);">—</code>`;
+  document.getElementById('pr-detail-repo').innerHTML = `Repo: <strong>—</strong>`;
+  document.getElementById('pr-detail-status').innerHTML = `Status: <span class="tag tag-solid">—</span>`;
+  
+  document.getElementById('prd-total').textContent = '0';
+  document.getElementById('prd-solid').textContent = '0';
+  document.getElementById('prd-null').textContent = '0';
+  document.getElementById('prd-async').textContent = '0';
+  
+  document.getElementById('pr-files-list').innerHTML = `<div style="padding:10px; color:var(--text-3); font-style:italic; font-size:0.75rem;">No files.</div>`;
+  document.getElementById('diff-file-title').textContent = 'No File Selected';
+  document.getElementById('diff-viewer-area').innerHTML = `<div style="text-align:center; color:var(--text-3); padding:40px; font-style:italic;">No findings or diff available. Connect a repo and select a PR to inspect details.</div>`;
+}
+
+function renderFilesList(files, fileMap) {
+  const fileListEl = document.getElementById('pr-files-list');
+  fileListEl.innerHTML = files.map(file => {
+    const isSelected = file === _selectedFile;
+    const count = fileMap[file].length;
+    const bg = isSelected ? 'rgba(9,9,11,0.08)' : 'transparent';
+    const fw = isSelected ? '700' : '400';
+    const border = isSelected ? '1px solid var(--accent)' : '1px solid transparent';
+    
+    // Get file basename for display
+    const parts = file.split('/');
+    const basename = parts[parts.length - 1];
+
+    return `
+      <div onclick="selectFile('${file}')" style="padding:8px 10px; background:${bg}; font-weight:${fw}; border:${border}; border-radius:6px; font-size:0.75rem; color:var(--text-1); margin-bottom:4px; cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+        <span>📄 ${basename}</span>
+        <span class="tag tag-null" style="font-size:0.6rem; padding:1px 4px;">${count}</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function selectFile(file) {
+  _selectedFile = file;
+  const fileMap = {};
+  _currentPRData.findings.forEach(f => {
+    const fn = f.file_path || f.file || 'Unknown.cs';
+    if (!fileMap[fn]) fileMap[fn] = [];
+    fileMap[fn].push(f);
+  });
+  const files = Object.keys(fileMap);
+  renderFilesList(files, fileMap);
+  showFileDiff(file, fileMap[file]);
+}
+
+function showFileDiff(file, findings) {
+  document.getElementById('diff-file-title').textContent = `📄 ${file}`;
+  
+  // Construct dynamic diff lines from findings
+  const area = document.getElementById('diff-viewer-area');
+  let html = `<div class="diff-code-table">`;
+  
+  findings.forEach(f => {
+    // Show hunk header
+    html += `<div class="diff-row hunk"><div class="diff-num"></div><div class="diff-prefix"></div><div class="diff-text">@@ -${Math.max(1, f.line - 1)},3 +${f.line},3 @@</div></div>`;
+    
+    // Show context line
+    html += `<div class="diff-row"><div class="diff-num">${f.line - 1}</div><div class="diff-prefix"> </div><div class="diff-text">    // context code...</div></div>`;
+    
+    // Show finding line (prefixed with +)
+    const hunkLine = f.hunk_ref || '+    // code...';
+    const displayLine = hunkLine.startsWith('+') ? hunkLine.slice(1) : hunkLine;
+    
+    html += `<div class="diff-row add">
+      <div class="diff-num">${f.line}</div>
+      <div class="diff-prefix">+</div>
+      <div class="diff-text">${esc(displayLine)}</div>
+    </div>`;
+    
+    // Inline finding card
+    const markerColor = f.category === 'async' ? 'var(--async-color)' : f.category === 'SOLID' ? 'var(--solid-color)' : 'var(--null-color)';
+    const tagCls = f.category === 'async' ? 'tag-async' : f.category === 'SOLID' ? 'tag-solid' : 'tag-null';
+    html += `<div class="diff-finding-row">
+      <div class="diff-finding-card" style="--marker-color:${markerColor}">
+        <div class="df-header">
+          <div class="df-title">
+            <span class="tag ${tagCls}">[${f.category}]</span>
+            <span>Line ${f.line} Finding</span>
+          </div>
+          <button class="btn btn-ghost" style="padding:3px 8px; font-size:0.68rem;" onclick="openFindingDrawer('${f.id}')">Inspect Details →</button>
+        </div>
+        <div class="df-msg">${esc(f.message)}</div>
+      </div>
+    </div>`;
+    
+    // Show trailing context line
+    html += `<div class="diff-row"><div class="diff-num">${f.line + 1}</div><div class="diff-prefix"> </div><div class="diff-text">    // context code...</div></div>`;
+  });
+  
+  html += `</div>`;
+  area.innerHTML = html;
+}
+
+// ── Finding Details Panel (Side Drawer) ────────────────────────────────────
+function openFindingDrawer(findingId) {
+  const drawer = document.getElementById('finding-drawer');
+  const body = document.getElementById('drawer-body');
+
+  let findingData = null;
+  if (_currentPRData && _currentPRData.findings) {
+    findingData = _currentPRData.findings.find(f => f.id === findingId);
+  }
+  
+  if (!findingData) {
+    findingData = {
+      category: 'SOLID',
+      severity: 'info',
+      file: 'Unknown.cs',
+      line: 1,
+      explanation: 'No details available.',
+      why_it_matters: 'N/A',
+      suggested_fix: 'N/A',
+      hunk_ref: ''
+    };
+  }
+
+  const sevColor = findingData.severity === 'error' ? 'var(--red)' : findingData.severity === 'warning' ? 'var(--null-color)' : 'var(--async-color)';
+  const fileDisplay = findingData.file_path || findingData.file || 'Unknown.cs';
+
+  body.innerHTML = `
+    <div style="margin-bottom:16px;">
+      <span class="tag ${findingData.category === 'async' ? 'tag-async' : findingData.category === 'SOLID' ? 'tag-solid' : 'tag-null'}">[${findingData.category}]</span>
+      <span style="color:${sevColor}; font-weight:800; font-size:0.75rem; text-transform:uppercase; margin-left:8px;">${findingData.severity}</span>
+    </div>
+    
+    <div style="font-size:0.72rem; color:var(--text-3); margin-bottom:12px;">
+      File: <strong style="color:var(--text-1); font-family:var(--font-mono);">${fileDisplay}</strong><br/>
+      Line: <strong>${findingData.line}</strong>
+    </div>
+
+    <div style="margin-top:16px;">
+      <h4 style="font-size:0.8rem; font-weight:800; margin-bottom:6px;">Issue Details</h4>
+      <p style="font-size:0.78rem; line-height:1.4; color:var(--text-2);">${esc(findingData.explanation || findingData.message)}</p>
+    </div>
+
+    <div style="margin-top:16px;">
+      <h4 style="font-size:0.8rem; font-weight:800; margin-bottom:6px;">Why It Matters</h4>
+      <p style="font-size:0.78rem; line-height:1.4; color:var(--text-2);">${esc(findingData.why_it_matters || 'May result in runtime errors or architectural regression.')}</p>
+    </div>
+
+    <div style="margin-top:20px; padding:12px; background:var(--bg-elevated); border-radius:var(--radius-sm); border:1px solid var(--border);">
+      <h4 style="font-size:0.8rem; font-weight:800; color:var(--green); margin-bottom:6px;">💡 Suggested Fix</h4>
+      <pre style="font-family:var(--font-mono); font-size:0.7rem; color:var(--text-1); overflow-x:auto; white-space:pre-wrap;">${esc(findingData.suggested_fix || 'Review code structure.')}</pre>
+    </div>
+
+    <div style="margin-top:20px;">
+      <h4 style="font-size:0.8rem; font-weight:800; margin-bottom:6px;">Code Context</h4>
+      <pre style="font-family:var(--font-mono); font-size:0.7rem; background:#09090b; color:#fff; padding:10px; border-radius:4px; overflow-x:auto;">${esc(findingData.hunk_ref)}</pre>
+    </div>
+  `;
+
+  drawer.classList.add('open');
+}
+
+function closeDrawer() {
+  document.getElementById('finding-drawer').classList.remove('open');
+}
+
+// ── Demo Mode ⭐ Simulation ────────────────────────────────────────────────
+async function triggerDemoRun() {
+  const btn = document.getElementById('demo-run-btn');
+  const flowEl = document.getElementById('demo-timeline-flow');
+  btn.disabled = true;
+  btn.textContent = '▶ EXECUTING DEMO PIPELINE...';
+
+  try {
+    const resp = await fetch('/api/demo/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pr_number: 128, file_path: 'src/Services/OrderService.cs' })
+    });
+
+    if (resp.ok) {
+      const data = await resp.json();
+      let stepsHtml = '';
+      (data.timeline || []).forEach((st, idx) => {
+        stepsHtml += `
+          <div class="tl-step done">
+            <div class="tl-badge">✓</div>
+            <div class="tl-info">
+              <div class="tl-name">${st.name}</div>
+              <div class="tl-desc">${st.detail}</div>
+            </div>
+          </div>
+        `;
+      });
+      flowEl.innerHTML = stepsHtml;
+      btn.disabled = false;
+      btn.textContent = '⚡ RUN REVIEW DEMO AGAIN';
+      toast('✅ Demo Review Executed!', `${data.findings.length} findings posted on PR #128`);
+      fetchRealtimeData();
+    }
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = '⚡ RUN REVIEW DEMO';
+    console.error('Demo run error:', err);
+  }
+}
+
+// ── Settings Toggles ───────────────────────────────────────────────────────
+async function toggleSw(el, key) {
+  el.classList.toggle('on');
+  const val = el.classList.contains('on') ? 'true' : 'false';
+  await fetch('/api/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ [key]: val })
+  });
+  toast('Setting Updated', `${key} set to ${val}`);
+}
+
+function toast(title, sub) {
+  const t = document.getElementById('toast');
+  document.getElementById('toast-title').textContent = title;
+  document.getElementById('toast-sub').textContent   = sub;
+  t.style.display = 'flex';
+  setTimeout(() => { t.style.display = 'none'; }, 3000);
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── C# File Upload ─────────────────────────────────────────────────────────
+let _uploadFile = null;
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('upload-zone').style.background = '';
+  const file = e.dataTransfer.files[0];
+  if (file) setUploadFile(file);
+}
+
+function handleFileSelect(input) {
+  const file = input.files[0];
+  if (file) setUploadFile(file);
+}
+
+function setUploadFile(file) {
+  if (!file.name.endsWith('.cs')) {
+    toast('Invalid File', 'Only .cs (C#) files are supported.');
+    return;
+  }
+  _uploadFile = file;
+  const info = document.getElementById('upload-file-info');
+  info.style.display = 'flex';
+  document.getElementById('upload-filename-label').textContent = file.name;
+  document.getElementById('upload-filesize-label').textContent = `${(file.size / 1024).toFixed(1)} KB`;
+}
+
+async function uploadCsFile() {
+  if (!_uploadFile) return;
+  const btn = document.getElementById('upload-run-btn');
+  const prog = document.getElementById('upload-progress');
+  const bar  = document.getElementById('upload-progress-bar');
+  const lbl  = document.getElementById('upload-progress-label');
+
+  btn.disabled = true;
+  btn.textContent = 'Analyzing…';
+  prog.style.display = 'block';
+
+  // Animate the bar
+  bar.style.width = '0%';
+  setTimeout(() => bar.style.width = '30%', 50);
+  setTimeout(() => bar.style.width = '70%', 300);
+  lbl.textContent = `Running PR Sentry detectors on ${_uploadFile.name}…`;
+
+  const form = new FormData();
+  form.append('file', _uploadFile);
+
+  try {
+    const resp = await fetch('/api/upload', { method: 'POST', body: form });
+    bar.style.width = '100%';
+
+    if (!resp.ok) {
+      const err = await resp.json();
+      toast('Upload Error', err.detail || 'Server error');
+      btn.disabled = false; btn.textContent = '⚡ Run Review';
+      prog.style.display = 'none';
+      return;
+    }
+
+    const data = await resp.json();
+    setTimeout(() => {
+      prog.style.display = 'none';
+      btn.disabled = false; btn.textContent = '⚡ Run Review';
+      renderUploadResults(data);
+      fetchRealtimeData(); // Refresh history table
+      toast('✅ Review Complete', `${data.total_findings} finding(s) in ${data.execution_time_ms}ms`);
+    }, 400);
+
+  } catch (err) {
+    toast('Network Error', err.message);
+    btn.disabled = false; btn.textContent = '⚡ Run Review';
+    prog.style.display = 'none';
+  }
+}
+
+function renderUploadResults(data) {
+  document.getElementById('upload-results').style.display = 'block';
+
+  // Summary cards
+  const catTag = { 'SOLID': 'tag-solid', 'null-handling': 'tag-null', 'async': 'tag-async' };
+  document.getElementById('upload-stats-grid').innerHTML = `
+    <div class="stat-card"><div class="stat-head"><span class="stat-lbl">FILE</span></div><div style="font-weight:800;font-size:0.85rem;margin-top:6px;">${esc(data.filename)}</div></div>
+    <div class="stat-card"><div class="stat-head"><span class="stat-lbl">LINES SCANNED</span></div><div class="stat-val">${data.lines_scanned}</div></div>
+    <div class="stat-card"><div class="stat-head"><span class="stat-lbl">TOTAL FINDINGS</span></div><div class="stat-val" style="color:var(--null-color);">${data.total_findings}</div></div>
+    <div class="stat-card" style="border-top:3px solid var(--solid-color);"><div class="stat-head"><span class="stat-lbl">SOLID</span></div><div class="stat-val">${data.solid_count}</div></div>
+    <div class="stat-card" style="border-top:3px solid var(--null-color);"><div class="stat-head"><span class="stat-lbl">NULL-HANDLING</span></div><div class="stat-val">${data.null_count}</div></div>
+    <div class="stat-card" style="border-top:3px solid var(--async-color);"><div class="stat-head"><span class="stat-lbl">ASYNC</span></div><div class="stat-val">${data.async_count}</div></div>
+  `;
+
+  document.getElementById('upload-scan-meta').textContent =
+    `${data.total_findings} finding(s) · ${data.lines_scanned} lines · ${data.execution_time_ms}ms`;
+
+  const tbody = document.getElementById('upload-findings-body');
+  if (!data.findings || !data.findings.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--green);padding:18px;">✅ No issues found — this file looks clean!</td></tr>`;
+    return;
+  }
+
+  const sevColor = { error: 'var(--red)', warning: 'var(--null-color)', info: 'var(--async-color)' };
+  tbody.innerHTML = data.findings.map(f => `
+    <tr>
+      <td><strong>${f.line}</strong></td>
+      <td><span class="tag ${catTag[f.category] || 'tag-solid'}">${f.category}</span></td>
+      <td><span style="color:${sevColor[f.severity] || 'var(--text-2)'}; font-weight:700; font-size:0.72rem;">${f.severity.toUpperCase()}</span></td>
+      <td style="max-width:280px; font-size:0.75rem;">${esc(f.message)}</td>
+      <td><code style="font-family:var(--font-mono); font-size:0.65rem; background:#f1f5f9; padding:2px 5px; border-radius:3px;">${esc(f.hunk_ref)}</code></td>
+      <td style="font-size:0.72rem; color:var(--green);">${esc(f.suggested_fix || '—')}</td>
+    </tr>
+  `).join('');
+}
+
+// Initial Load
+fetchRealtimeData();
+nav('pr-review');
+</script>
+</body>
+</html>

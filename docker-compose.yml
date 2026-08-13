@@ -1,0 +1,37 @@
+version: "3.9"
+
+services:
+  pr-sentry:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pr-sentry:local
+    container_name: pr-sentry
+    ports:
+      - "8000:8000"
+    environment:
+      # For local API server testing only.
+      # The GitHub Action uses environment variables injected by the runner.
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/health').raise_for_status()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  # Optional: run the full review pipeline locally for testing
+  pr-sentry-action:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pr-sentry:local
+    container_name: pr-sentry-action
+    environment:
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+      - GITHUB_REPOSITORY=${GITHUB_REPOSITORY}
+      - PR_NUMBER=${PR_NUMBER}
+    command: ["python", "-m", "scripts.run_review"]
+    profiles:
+      - action   # only start with: docker compose --profile action up
